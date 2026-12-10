@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
+import type { GatePhase } from '@/core/EventBus';
 import { GameManager } from '@/core/GameManager';
 import type { HudSnapshot, InputStatus, RunResultSnapshot, SaveData } from '@/core/types';
 import { HUD } from '@/ui/HUD';
+import { LoadingGate } from '@/ui/LoadingGate';
 import { MainMenu } from '@/ui/MainMenu';
 import { PauseMenu } from '@/ui/PauseMenu';
 import { ResultsUI } from '@/ui/ResultsUI';
@@ -20,6 +22,7 @@ export function App() {
   const [result, setResult] = useState<RunResultSnapshot | null>(null);
   const [save, setSave] = useState<SaveData | null>(null);
   const [input, setInput] = useState<InputStatus>(DEFAULT_INPUT);
+  const [gatePhase, setGatePhase] = useState<GatePhase>('idle');
   const [bootError, setBootError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -32,6 +35,7 @@ export function App() {
     const unsubResults = gm.bus.on('results', setResult);
     const unsubSave = gm.bus.on('save', setSave);
     const unsubInput = gm.bus.on('input', setInput);
+    const unsubGate = gm.bus.on('gate', setGatePhase);
 
     setSave(gm.save.getData());
     setManager(gm);
@@ -46,6 +50,7 @@ export function App() {
       unsubResults();
       unsubSave();
       unsubInput();
+      unsubGate();
       gm.destroy();
       setManager(null);
     };
@@ -88,6 +93,7 @@ export function App() {
       {manager && result && phase === 'results' && (
         <ResultsUI manager={manager} result={result} input={input} />
       )}
+      <LoadingGate phase={gatePhase} />
     </div>
   );
 }

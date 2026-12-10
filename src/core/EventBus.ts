@@ -6,12 +6,15 @@ import type {
   SaveData,
 } from '@/core/types';
 
+export type GatePhase = 'idle' | 'closing' | 'closed' | 'opening';
+
 export interface GameEvents {
   hud: HudSnapshot;
   results: RunResultSnapshot | null;
   save: SaveData;
   input: InputStatus;
   padNav: PadNavAction;
+  gate: GatePhase;
 }
 
 type Listener<T> = (payload: T) => void;

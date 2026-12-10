@@ -16,6 +16,8 @@ export class GameManager {
   private view: WorldView | null = null;
   private world: GameWorld | null = null;
   private destroyed = false;
+  private gateBusy = false;
+  private gateTimers: number[] = [];
 
   /** Boots the Rapier WASM physics engine, the Three.js WebGL view, and the game world. */
   public async mount(container: HTMLElement): Promise<void> {
@@ -57,9 +59,39 @@ export class GameManager {
     }
   }
 
+  private clearGateTimers(): void {
+    for (const id of this.gateTimers) window.clearTimeout(id);
+    this.gateTimers = [];
+  }
+
+  private runWithGate(action: () => void): void {
+    if (this.destroyed || this.gateBusy) return;
+    this.gateBusy = true;
+    this.clearGateTimers();
+    this.bus.emit('gate', 'closing');
+
+    this.gateTimers.push(
+      window.setTimeout(() => {
+        if (this.destroyed) return;
+        this.bus.emit('gate', 'closed');
+        action();
+      }, 430),
+      window.setTimeout(() => {
+        if (this.destroyed) return;
+        this.bus.emit('gate', 'opening');
+      }, 930),
+      window.setTimeout(() => {
+        if (this.destroyed) return;
+        this.gateBusy = false;
+        this.bus.emit('gate', 'idle');
+      }, 1400)
+    );
+  }
+
   public startGame(mode: GameMode, arenaId?: ArenaId, puzzleIndex = 0): void {
     this.blurUi();
-    this.world?.startGame(mode, arenaId, puzzleIndex);
+    this.audio.unlock();
+    this.runWithGate(() => this.world?.startGame(mode, arenaId, puzzleIndex));
   }
 
   public previewArena(arenaId: ArenaId): void {
@@ -71,12 +103,14 @@ export class GameManager {
 
   public restartGame(): void {
     this.blurUi();
-    this.world?.restartGame();
+    this.audio.unlock();
+    this.runWithGate(() => this.world?.restartGame());
   }
 
   public nextPuzzle(): void {
     this.blurUi();
-    this.world?.nextPuzzle();
+    this.audio.unlock();
+    this.runWithGate(() => this.world?.nextPuzzle());
   }
 
   public returnToMenu(): void {
@@ -177,6 +211,7 @@ export class GameManager {
 
   public destroy(): void {
     this.destroyed = true;
+    this.clearGateTimers();
     this.sdk.gameplayStop();
     this.world?.shutdown();
     this.view?.dispose();
