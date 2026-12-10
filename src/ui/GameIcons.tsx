@@ -1,4 +1,5 @@
 import type { TetherTypeId } from '@/core/types';
+import snaplineLogo from '@/assets/snapline-logo.png';
 
 interface IconProps {
   className?: string;
@@ -211,121 +212,15 @@ export function SnaplineLogo({ compact = false }: { compact?: boolean }) {
         </span>
       </div>
 
-      {/* Heavy 3D-extruded SVG wordmark */}
-      <svg
-        viewBox="0 0 426 126"
-        className={compact ? 'w-[280px] sm:w-[390px] h-auto overflow-visible' : 'w-[305px] sm:w-[405px] h-auto overflow-visible'}
-        role="img"
-        aria-label="SNAPLINE"
-      >
-        <defs>
-          <linearGradient id="logo-snap-grad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#FFFFFF" />
-            <stop offset="62%" stopColor="#F4F1EA" />
-            <stop offset="100%" stopColor="#C9C3B4" />
-          </linearGradient>
-          <linearGradient id="logo-line-grad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#A8F9FF" />
-            <stop offset="50%" stopColor="#18E6FF" />
-            <stop offset="100%" stopColor="#099FB8" />
-          </linearGradient>
-        </defs>
-
-        {/* Heavy dark block drop shadow / 3D extrusion */}
-        <g transform="skewX(-8) translate(16, 10)">
-          <text
-            x="0"
-            y="84"
-            fontFamily="'Barlow Condensed', 'Chakra Petch', Impact, sans-serif"
-            fontWeight="900"
-            fontStyle="italic"
-            fontSize="106"
-            letterSpacing="2"
-            fill="#090D16"
-            stroke="#090D16"
-            strokeWidth="16"
-            strokeLinejoin="round"
-          >
-            SNAPLINE
-          </text>
-        </g>
-
-        {/* Lower colored extrusion lip */}
-        <g transform="skewX(-8) translate(12, 5)">
-          <text
-            x="0"
-            y="84"
-            fontFamily="'Barlow Condensed', 'Chakra Petch', Impact, sans-serif"
-            fontWeight="900"
-            fontStyle="italic"
-            fontSize="106"
-            letterSpacing="2"
-            stroke="#090D16"
-            strokeWidth="12"
-            strokeLinejoin="round"
-          >
-            <tspan fill="#B46500">SNAP</tspan>
-            <tspan fill="#085C6E">LINE</tspan>
-          </text>
-        </g>
-
-        {/* Main crisp front face */}
-        <g transform="skewX(-8) translate(10, 0)">
-          <text
-            x="0"
-            y="84"
-            fontFamily="'Barlow Condensed', 'Chakra Petch', Impact, sans-serif"
-            fontWeight="900"
-            fontStyle="italic"
-            fontSize="106"
-            letterSpacing="2"
-            stroke="#090D16"
-            strokeWidth="5.5"
-            paintOrder="stroke"
-            strokeLinejoin="round"
-          >
-            <tspan fill="url(#logo-snap-grad)">SNAP</tspan>
-            <tspan fill="url(#logo-line-grad)">LINE</tspan>
-          </text>
-        </g>
-
-        {/* Elastic cable slung between two bolted winch anchors */}
-        <path
-          d="M 16 106 Q 204 126 392 104"
-          fill="none"
-          stroke="#090D16"
-          strokeWidth="11"
-          strokeLinecap="round"
-        />
-        <path
-          d="M 16 106 Q 204 126 392 104"
-          fill="none"
-          stroke="#18E6FF"
-          strokeWidth="5.5"
-          strokeLinecap="round"
-        />
-        <path
-          d="M 16 106 Q 204 126 392 104"
-          fill="none"
-          stroke="#FFFFFF"
-          strokeWidth="2.4"
-          strokeDasharray="14 22"
-          strokeLinecap="round"
-          className="animate-cable-flow"
-        />
-
-        {/* Left bolted winch anchor */}
-        <g transform="translate(16, 106)">
-          <circle r="10.5" fill="#1D2534" stroke="#090D16" strokeWidth="3.5" />
-          <circle r="5" fill="#FFB020" stroke="#090D16" strokeWidth="2" />
-        </g>
-
-        {/* Right bolted winch anchor */}
-        <g transform="translate(392, 104)">
-          <circle r="10.5" fill="#1D2534" stroke="#090D16" strokeWidth="3.5" />
-          <circle r="5" fill="#18E6FF" stroke="#090D16" strokeWidth="2" />
-        </g>
-      </svg>
+      {/* Game logo image */}
+      <img
+        src={snaplineLogo}
+        alt="SNAPLINE"
+        draggable={false}
+        className={`${
+          compact ? 'w-[280px] sm:w-[390px]' : 'w-[305px] sm:w-[410px]'
+        } h-auto drop-shadow-[0_6px_12px_rgba(5,8,15,0.75)] select-none`}
+      />
     </div>
   );
 }
