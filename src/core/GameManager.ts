@@ -1,0 +1,188 @@
+import { EventBus } from '@/core/EventBus';
+import type { ArenaId, EnemyKind, GameMode, GameSettings, ObjectKind, TetherTypeId } from '@/core/types';
+import { GameWorld, type GameDeps } from '@/game/GameWorld';
+import { PhysicsManager } from '@/physics/PhysicsManager';
+import { CrazyGamesAdapter } from '@/platform/CrazyGamesAdapter';
+import { WorldView } from '@/render3d/WorldView';
+import { AudioManager } from '@/systems/AudioManager';
+import { SaveManager } from '@/systems/SaveManager';
+
+export class GameManager {
+  public readonly bus = new EventBus();
+  public readonly save = new SaveManager();
+  public readonly audio = new AudioManager();
+  public readonly sdk = new CrazyGamesAdapter();
+
+  private view: WorldView | null = null;
+  private world: GameWorld | null = null;
+  private destroyed = false;
+
+  /** Boots the Rapier WASM physics engine, the Three.js WebGL view, and the game world. */
+  public async mount(container: HTMLElement): Promise<void> {
+    if (this.world || this.destroyed) return;
+
+    this.audio.applySettings(this.save.getData().settings);
+    void this.sdk.init();
+    if (typeof window !== 'undefined') {
+      const unlockOnFirstInput = () => this.audio.unlock();
+      window.addEventListener('pointerdown', unlockOnFirstInput, { once: true, passive: true });
+      window.addEventListener('keydown', unlockOnFirstInput, { once: true, passive: true });
+    }
+
+    const physics = await PhysicsManager.create();
+    if (this.destroyed) {
+      physics.destroy();
+      return;
+    }
+
+    const view = new WorldView(container);
+    this.view = view;
+
+    const deps: GameDeps = { bus: this.bus, audio: this.audio, save: this.save, sdk: this.sdk };
+    const world = new GameWorld(deps, physics, view);
+    this.world = world;
+
+    world.attachInput(view.renderer.domElement);
+    world.startLoop();
+    // Opt-in automation / debugging handle (only with ?debug in the URL)
+    if (typeof window !== "undefined" && new URLSearchParams(window.location.search).has("debug")) {
+      (window as unknown as { __snapline?: GameManager }).__snapline = this;
+    }
+    this.bus.emit('save', this.save.getData());
+  }
+
+  private blurUi(): void {
+    if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  }
+
+  public startGame(mode: GameMode, arenaId?: ArenaId, puzzleIndex = 0): void {
+    this.blurUi();
+    this.world?.startGame(mode, arenaId, puzzleIndex);
+  }
+
+  public previewArena(arenaId: ArenaId): void {
+    this.blurUi();
+    this.save.setSelectedArena(arenaId);
+    this.bus.emit('save', this.save.getData());
+    this.world?.setupAttractScene(arenaId);
+  }
+
+  public restartGame(): void {
+    this.blurUi();
+    this.world?.restartGame();
+  }
+
+  public nextPuzzle(): void {
+    this.blurUi();
+    this.world?.nextPuzzle();
+  }
+
+  public returnToMenu(): void {
+    this.blurUi();
+    this.world?.returnToMenu();
+  }
+
+  public togglePause(): void {
+    this.blurUi();
+    this.world?.togglePause();
+  }
+
+  public selectTetherType(id: TetherTypeId): void {
+    this.blurUi();
+    this.world?.selectTetherType(id);
+  }
+
+  public cycleTetherType(): void {
+    this.blurUi();
+    this.world?.cycleTetherType(1);
+  }
+
+  public triggerDodge(): void {
+    this.blurUi();
+    this.world?.triggerDodge();
+  }
+
+  public triggerSnapTether(all = false): void {
+    this.blurUi();
+    this.world?.triggerSnapTether(all);
+  }
+
+  public setTouchMove(nx: number, ny: number): void {
+    this.world?.setTouchMove(nx, ny);
+  }
+
+  public spawnSandboxObject(kind: ObjectKind): void {
+    this.blurUi();
+    this.world?.spawnSandboxObject(kind);
+  }
+
+  public spawnSandboxEnemy(kind: EnemyKind): void {
+    this.blurUi();
+    this.world?.spawnSandboxEnemy(kind);
+  }
+
+  public detonateAllSandbox(): void {
+    this.blurUi();
+    this.world?.detonateAllSandbox();
+  }
+
+  public toggleSandboxInvincible(): void {
+    this.blurUi();
+    this.world?.toggleSandboxInvincible();
+  }
+
+  public setSandboxPadFocus(focused: boolean): void {
+    this.world?.setSandboxPadFocus(focused);
+  }
+
+  public playUiTick(): void {
+    this.audio.playTick();
+  }
+
+  public revivePlayer(): void {
+    void this.world?.revivePlayer();
+  }
+
+  public claimDoubleXp(): void {
+    void this.world?.claimDoubleXp();
+  }
+
+  public updateSettings(patch: Partial<GameSettings>): void {
+    this.audio.unlock();
+    this.save.updateSettings(patch);
+    this.world?.applySettings();
+    this.bus.emit('save', this.save.getData());
+  }
+
+  public toggleMute(): void {
+    const cur = this.save.getData().settings.muted;
+    this.updateSettings({ muted: !cur });
+  }
+
+  public selectSkin(skinId: string): void {
+    this.audio.unlock();
+    this.audio.playSelect();
+    this.save.setSelectedSkin(skinId);
+    this.bus.emit('save', this.save.getData());
+  }
+
+  public selectDefaultTether(id: TetherTypeId): void {
+    this.audio.unlock();
+    this.audio.playSelect();
+    this.save.setSelectedTether(id);
+    this.bus.emit('save', this.save.getData());
+  }
+
+  public destroy(): void {
+    this.destroyed = true;
+    this.sdk.gameplayStop();
+    this.world?.shutdown();
+    this.view?.dispose();
+    this.audio.destroy();
+    this.bus.clear();
+    this.world = null;
+    this.view = null;
+  }
+}

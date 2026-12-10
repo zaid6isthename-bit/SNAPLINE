@@ -1,0 +1,408 @@
+@import "tailwindcss";
+
+:root {
+  --ink: #090d16;
+  --steel-deep: #111722;
+  --steel: #1d2534;
+  --steel-hi: #2b364b;
+  --steel-edge: #40506b;
+  --cream: #f4f1ea;
+  --cream-dim: #b4bccb;
+  --amber: #ffb020;
+  --amber-hi: #ffd66b;
+  --amber-lo: #b46500;
+  --cyan: #18e6ff;
+  --cyan-hi: #8af5ff;
+  --cyan-lo: #0a8ba1;
+  --coral: #f23e5c;
+  --coral-hi: #ff7c91;
+  --coral-lo: #98182e;
+  --lime: #2ed573;
+  --lime-lo: #147a3e;
+  --violet: #b86bff;
+  --violet-lo: #6828a8;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #0b101b;
+    color: var(--cream);
+    font-family: 'Chakra Petch', 'Barlow Condensed', system-ui, sans-serif;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+.font-arcade {
+  font-family: 'Barlow Condensed', 'Chakra Petch', Impact, system-ui, sans-serif;
+}
+
+.font-display {
+  font-family: 'Chakra Petch', 'Barlow Condensed', system-ui, sans-serif;
+}
+
+.font-mono-num {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Crisp heavy cartoon-arcade text outlines */
+.text-ink-shadow {
+  text-shadow:
+    -2px -2px 0 var(--ink),
+     2px -2px 0 var(--ink),
+    -2px  2px 0 var(--ink),
+     2px  2px 0 var(--ink),
+     0px  4px 0 var(--ink);
+}
+
+.text-ink-sm {
+  text-shadow:
+    -1px -1px 0 var(--ink),
+     1px -1px 0 var(--ink),
+    -1px  1px 0 var(--ink),
+     1px  1px 0 var(--ink),
+     0px  2px 0 var(--ink);
+}
+
+/* Dynamic arcade slant */
+.skew-hud {
+  transform: skewX(-6deg);
+}
+.unskew-hud {
+  transform: skewX(6deg);
+}
+
+/* Painted steel workshop plates — solid, tactile, zero frosted-glass bloat */
+.plate-steel {
+  position: relative;
+  background: linear-gradient(180deg, #242f42 0%, #18202e 100%);
+  border: 2.5px solid var(--ink);
+  border-radius: 5px;
+  box-shadow:
+    0 4px 0 var(--ink),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.35);
+}
+
+.plate-heavy {
+  position: relative;
+  background:
+    radial-gradient(circle at 12px 24px, #41516e 0 2.5px, #0b101b 3px 4px, transparent 4.5px),
+    radial-gradient(circle at calc(100% - 12px) 24px, #41516e 0 2.5px, #0b101b 3px 4px, transparent 4.5px),
+    radial-gradient(circle at 12px calc(100% - 12px), #41516e 0 2.5px, #0b101b 3px 4px, transparent 4.5px),
+    radial-gradient(circle at calc(100% - 12px) calc(100% - 12px), #41516e 0 2.5px, #0b101b 3px 4px, transparent 4.5px),
+    linear-gradient(180deg, #222c3d 0%, #151c28 100%);
+  border: 3px solid var(--ink);
+  border-radius: 6px;
+  box-shadow:
+    6px 7px 0 rgba(5, 8, 15, 0.92),
+    inset 0 2px 0 rgba(255, 255, 255, 0.12),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.45);
+}
+
+.plate-recess {
+  background: #101621;
+  border: 2px solid var(--ink);
+  border-radius: 4px;
+  box-shadow:
+    inset 0 2px 0 rgba(0, 0, 0, 0.55),
+    0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+/* Industrial diagonal hazard stripes */
+.hazard-stripe {
+  background: repeating-linear-gradient(
+    -45deg,
+    #ffb020 0px,
+    #ffb020 9px,
+    #141923 9px,
+    #141923 18px
+  );
+}
+
+.hazard-stripe-coral {
+  background: repeating-linear-gradient(
+    -45deg,
+    #f23e5c 0px,
+    #f23e5c 9px,
+    #18111a 9px,
+    #18111a 18px
+  );
+}
+
+.hazard-stripe-lime {
+  background: repeating-linear-gradient(
+    -45deg,
+    #2ed573 0px,
+    #2ed573 9px,
+    #101d19 9px,
+    #101d19 18px
+  );
+}
+
+.hazard-stripe-cyan {
+  background: repeating-linear-gradient(
+    -45deg,
+    #18e6ff 0px,
+    #18e6ff 9px,
+    #0e1b26 9px,
+    #0e1b26 18px
+  );
+}
+
+/* Chunky physical pressable arcade buttons */
+.btn-arcade {
+  position: relative;
+  border: 2.5px solid var(--ink);
+  border-radius: 5px;
+  font-family: 'Barlow Condensed', 'Chakra Petch', sans-serif;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  transition: transform 85ms ease, box-shadow 85ms ease, filter 85ms ease, background-color 85ms ease;
+  cursor: pointer;
+}
+
+.btn-arcade:focus-visible {
+  outline: 2.5px solid var(--amber-hi);
+  outline-offset: 2px;
+}
+
+.btn-amber {
+  background: linear-gradient(180deg, #ffc74a 0%, #f59f10 100%);
+  color: #101319;
+  box-shadow:
+    0 5px 0 var(--amber-lo),
+    0 7px 0 var(--ink),
+    inset 0 2px 0 rgba(255, 252, 232, 0.72);
+}
+.btn-amber:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1.5px);
+  box-shadow:
+    0 6.5px 0 var(--amber-lo),
+    0 8.5px 0 var(--ink),
+    inset 0 2px 0 rgba(255, 252, 232, 0.85);
+}
+.btn-amber:active:not(:disabled) {
+  transform: translateY(4px);
+  box-shadow:
+    0 1px 0 var(--amber-lo),
+    0 3px 0 var(--ink),
+    inset 0 1px 0 rgba(255, 252, 232, 0.45);
+}
+
+.btn-cyan {
+  background: linear-gradient(180deg, #4df0ff 0%, #0ec6e3 100%);
+  color: #08121b;
+  box-shadow:
+    0 4px 0 var(--cyan-lo),
+    0 6px 0 var(--ink),
+    inset 0 2px 0 rgba(255, 255, 255, 0.65);
+}
+.btn-cyan:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+.btn-cyan:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow:
+    0 1px 0 var(--cyan-lo),
+    0 3px 0 var(--ink);
+}
+
+.btn-coral {
+  background: linear-gradient(180deg, #ff5d77 0%, #e02d4c 100%);
+  color: #fff8f9;
+  box-shadow:
+    0 4px 0 var(--coral-lo),
+    0 6px 0 var(--ink),
+    inset 0 2px 0 rgba(255, 220, 226, 0.45);
+}
+.btn-coral:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+.btn-coral:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow:
+    0 1px 0 var(--coral-lo),
+    0 3px 0 var(--ink);
+}
+
+.btn-lime {
+  background: linear-gradient(180deg, #4be88c 0%, #1fb95e 100%);
+  color: #091910;
+  box-shadow:
+    0 4px 0 var(--lime-lo),
+    0 6px 0 var(--ink),
+    inset 0 2px 0 rgba(235, 255, 243, 0.6);
+}
+.btn-lime:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+.btn-lime:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow:
+    0 1px 0 var(--lime-lo),
+    0 3px 0 var(--ink);
+}
+
+.btn-steel {
+  background: linear-gradient(180deg, #2d3950 0%, #1e2738 100%);
+  color: var(--cream);
+  box-shadow:
+    0 3.5px 0 #0d131d,
+    0 5px 0 var(--ink),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.14);
+}
+.btn-steel:hover:not(:disabled) {
+  background: linear-gradient(180deg, #374663 0%, #263147 100%);
+  transform: translateY(-1px);
+}
+.btn-steel:active:not(:disabled) {
+  transform: translateY(2.5px);
+  box-shadow:
+    0 1px 0 #0d131d,
+    0 2.5px 0 var(--ink);
+}
+
+.btn-steel-active {
+  background: linear-gradient(180deg, #394866 0%, #263249 100%);
+  color: #ffffff;
+  border-color: var(--ink);
+  box-shadow:
+    0 3.5px 0 #0d131d,
+    0 5px 0 var(--ink),
+    inset 0 0 0 2px var(--amber);
+}
+
+/* Unmistakable console-style gamepad focus highlight */
+.pad-focus {
+  outline: 3px solid #ffd66b !important;
+  outline-offset: 2px;
+  animation: pad-focus-pulse 0.95s ease-in-out infinite;
+}
+
+@keyframes pad-focus-pulse {
+  0%, 100% {
+    outline-color: #ffd66b;
+  }
+  50% {
+    outline-color: #18e6ff;
+  }
+}
+
+/* Corner rivet dots */
+.rivet {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 35%, #6a7d9e 0%, #2a354a 65%, #090d16 100%);
+  border: 1px solid #090d16;
+  pointer-events: none;
+}
+
+/* Subtle CRT scanline effect for replay monitor only */
+.crt-scanlines {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.18) 0px,
+    rgba(0, 0, 0, 0.18) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+
+/* Title logo cable pulse */
+@keyframes cable-flow {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -36;
+  }
+}
+.animate-cable-flow {
+  animation: cable-flow 1.2s linear infinite;
+}
+
+/* Stamped wave banner slam-in */
+@keyframes banner-slam {
+  0% {
+    opacity: 0;
+    transform: skewX(-8deg) scale(1.22) translateY(-8px);
+  }
+  65% {
+    opacity: 1;
+    transform: skewX(-8deg) scale(0.97) translateY(0);
+  }
+  100% {
+    opacity: 1;
+    transform: skewX(-8deg) scale(1) translateY(0);
+  }
+}
+.animate-banner-slam {
+  animation: banner-slam 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Combo pop */
+@keyframes combo-pop {
+  0% {
+    transform: skewX(-8deg) scale(1.28);
+  }
+  100% {
+    transform: skewX(-8deg) scale(1);
+  }
+}
+.animate-combo-pop {
+  animation: combo-pop 160ms cubic-bezier(0.2, 1.3, 0.4, 1) both;
+}
+
+/* Tension shake when a tether is close to snapping */
+@keyframes tension-jitter {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-1.5px); }
+  75% { transform: translateX(1.5px); }
+}
+.animate-tension-jitter {
+  animation: tension-jitter 80ms linear infinite;
+}
+
+/* Low-HP warning pulse */
+@keyframes hp-warn {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+.animate-hp-warn {
+  animation: hp-warn 500ms ease-in-out infinite;
+}
+
+/* Custom mechanical scrollbar inside workshop panels */
+.snap-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.snap-scroll::-webkit-scrollbar-track {
+  background: #0d131d;
+  border-left: 2px solid #090d16;
+}
+.snap-scroll::-webkit-scrollbar-thumb {
+  background: #394866;
+  border: 1.5px solid #090d16;
+  border-radius: 2px;
+}
+.snap-scroll::-webkit-scrollbar-thumb:hover {
+  background: #ffb020;
+}

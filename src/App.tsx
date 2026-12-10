@@ -1,0 +1,95 @@
+import { useEffect, useRef, useState } from 'react';
+import { GameManager } from '@/core/GameManager';
+import type { HudSnapshot, InputStatus, RunResultSnapshot, SaveData } from '@/core/types';
+import { HUD } from '@/ui/HUD';
+import { MainMenu } from '@/ui/MainMenu';
+import { PauseMenu } from '@/ui/PauseMenu';
+import { ResultsUI } from '@/ui/ResultsUI';
+
+const DEFAULT_INPUT: InputStatus = {
+  device: 'mouse',
+  gamepadConnected: false,
+  gamepadBrand: 'xbox',
+  gamepadName: '',
+};
+
+export function App() {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [manager, setManager] = useState<GameManager | null>(null);
+  const [hud, setHud] = useState<HudSnapshot | null>(null);
+  const [result, setResult] = useState<RunResultSnapshot | null>(null);
+  const [save, setSave] = useState<SaveData | null>(null);
+  const [input, setInput] = useState<InputStatus>(DEFAULT_INPUT);
+  const [bootError, setBootError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    let cancelled = false;
+    const gm = new GameManager();
+    const unsubHud = gm.bus.on('hud', setHud);
+    const unsubResults = gm.bus.on('results', setResult);
+    const unsubSave = gm.bus.on('save', setSave);
+    const unsubInput = gm.bus.on('input', setInput);
+
+    setSave(gm.save.getData());
+    setManager(gm);
+    gm.mount(el).catch((err: unknown) => {
+      console.error('SNAPLINE failed to start', err);
+      if (!cancelled) setBootError('WebGL or WebAssembly is unavailable in this browser.');
+    });
+
+    return () => {
+      cancelled = true;
+      unsubHud();
+      unsubResults();
+      unsubSave();
+      unsubInput();
+      gm.destroy();
+      setManager(null);
+    };
+  }, []);
+
+  const phase = hud?.phase ?? 'menu';
+
+  return (
+    <div className="relative h-screen w-screen overflow-hidden bg-[#0B101B]">
+      {/* Full-viewport Three.js WebGL game world (decoupled from React render loop) */}
+      <div
+        ref={containerRef}
+        className={`h-full w-full ${input.device === 'gamepad' && phase === 'playing' ? 'cursor-none' : 'cursor-crosshair'}`}
+        onContextMenu={(e) => e.preventDefault()}
+      />
+
+      {bootError && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B101B] p-6 text-center">
+          <div className="plate-heavy max-w-md overflow-hidden">
+            <div className="hazard-stripe-coral h-2.5 w-full border-b-2 border-[#090D16]" />
+            <div className="p-6">
+              <div className="font-arcade text-2xl font-black uppercase tracking-wider text-[#F23E5C]">
+                Unable to start
+              </div>
+              <p className="mt-2 text-sm text-[#C4CCD9]">{bootError}</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {manager && save && phase === 'menu' && (
+        <MainMenu manager={manager} save={save} input={input} />
+      )}
+      {manager && save && hud && phase === 'playing' && (
+        <HUD manager={manager} hud={hud} save={save} />
+      )}
+      {manager && save && phase === 'paused' && (
+        <PauseMenu manager={manager} save={save} input={input} />
+      )}
+      {manager && result && phase === 'results' && (
+        <ResultsUI manager={manager} result={result} input={input} />
+      )}
+    </div>
+  );
+}
+
+export default App;

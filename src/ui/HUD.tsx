@@ -1,0 +1,681 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Pause,
+  RotateCcw,
+  Shield,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import type { GameManager } from '@/core/GameManager';
+import type { EnemyKind, HudSnapshot, ObjectKind, PadNavAction, SaveData } from '@/core/types';
+import { ENEMY_SPECS, OBJECT_SPECS } from '@/physics/PhysicsMaterials';
+import { TETHER_ORDER, TETHER_TYPES } from '@/tether/TetherTypes';
+import {
+  IconBotHead,
+  IconCutters,
+  IconDash,
+  IconDetonator,
+  IconGamepad,
+  IconHook,
+  TetherIcon,
+} from '@/ui/GameIcons';
+import { KeyCap, PadGlyph, PromptGlyph } from '@/ui/InputGlyph';
+
+interface HudProps {
+  manager: GameManager;
+  hud: HudSnapshot;
+  save: SaveData;
+}
+
+const SANDBOX_OBJECTS: ObjectKind[] = [
+  'barrel',
+  'tnt',
+  'crate',
+  'bowling_ball',
+  'metal_block',
+  'rubber_ball',
+  'ice_block',
+  'balloon',
+  'rocket',
+  'wrecking_ball',
+  'shield_block',
+  'pylon',
+];
+
+const SANDBOX_ENEMIES: EnemyKind[] = ['grunt', 'runner', 'drone', 'tank', 'bomber'];
+
+export function HUD({ manager, hud, save }: HudProps) {
+  const [isTouch, setIsTouch] = useState(false);
+  const [sandboxOpen, setSandboxOpen] = useState(true);
+  const [sandboxIdx, setSandboxIdx] = useState(0);
+  const joyRef = useRef<{ active: boolean; id: number; ox: number; oy: number }>({
+    active: false,
+    id: -1,
+    ox: 0,
+    oy: 0,
+  });
+  const [knob, setKnob] = useState({ x: 0, y: 0 });
+
+  useEffect(() => {
+    const mq = window.matchMedia('(pointer: coarse)');
+    setIsTouch(mq.matches || 'ontouchstart' in window);
+  }, []);
+
+  // Sandbox dock controller navigation when focused with L3
+  const sandboxIdxRef = useRef(sandboxIdx);
+  sandboxIdxRef.current = sandboxIdx;
+  useEffect(() => {
+    if (hud.mode !== 'sandbox' || !hud.sandboxPadFocus) return;
+    setSandboxOpen(true);
+    const total = SANDBOX_OBJECTS.length + SANDBOX_ENEMIES.length + 2; // + Boom + GodMode
+    return manager.bus.on('padNav', (act: PadNavAction) => {
+      const idx = sandboxIdxRef.current;
+      if (act === 'right') setSandboxIdx((idx + 1) % total);
+      else if (act === 'left') setSandboxIdx((idx - 1 + total) % total);
+      else if (act === 'down') setSandboxIdx((idx + 2) % total);
+      else if (act === 'up') setSandboxIdx((idx - 2 + total) % total);
+      else if (act === 'confirm') {
+        if (idx < SANDBOX_OBJECTS.length) {
+          manager.spawnSandboxObject(SANDBOX_OBJECTS[idx]);
+        } else if (idx < SANDBOX_OBJECTS.length + SANDBOX_ENEMIES.length) {
+          manager.spawnSandboxEnemy(SANDBOX_ENEMIES[idx - SANDBOX_OBJECTS.length]);
+        } else if (idx === total - 2) {
+          manager.detonateAllSandbox();
+        } else {
+          manager.toggleSandboxInvincible();
+        }
+      }
+    });
+  }, [manager, hud.mode, hud.sandboxPadFocus]);
+
+  const isPad = hud.inputDevice === 'gamepad';
+  const brand = hud.gamepadBrand;
+  const isGod = hud.mode === 'sandbox' && hud.sandboxInvincible;
+  const hpRatio = isGod ? 1 : Math.max(0, Math.min(1, hud.playerHp / Math.max(1, hud.playerMaxHp)));
+  const hpCells = 10;
+  const hpFilled = isGod ? hpCells : Math.ceil(hpRatio * hpCells);
+  const hpColor = isGod ? '#18E6FF' : hpRatio > 0.55 ? '#2ED573' : hpRatio > 0.28 ? '#FFB020' : '#F23E5C';
+  const activeCfg = TETHER_TYPES[hud.selectedTetherType];
+  const unlockedTethers = TETHER_ORDER.filter((id) => hud.unlockedTethers.includes(id));
+  const visibleTethers = unlockedTethers.length > 0 ? unlockedTethers : [hud.selectedTetherType];
+  const activeTetherIdx = Math.max(0, visibleTethers.indexOf(hud.selectedTetherType));
+  const cycleTether = (delta: number) => {
+    if (visibleTethers.length <= 1) return;
+    const nextIdx = (activeTetherIdx + delta + visibleTethers.length) % visibleTethers.length;
+    manager.selectTetherType(visibleTethers[nextIdx]);
+  };
+
+  const tensionPct = Math.max(0, Math.min(100, Math.round(hud.peakTensionRatio * 100)));
+  const tensionColor =
+    hud.peakTensionRatio > 0.85 ? '#F23E5C' : hud.peakTensionRatio > 0.55 ? '#FFB020' : activeCfg.color;
+  const tensionCritical = hud.peakTensionRatio > 0.85 && hud.activeTethers > 0;
+
+  const handleJoyDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ox = rect.left + rect.width * 0.5;
+    const oy = rect.top + rect.height * 0.5;
+    joyRef.current = { active: true, id: e.pointerId, ox, oy };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    updateJoy(e.clientX, e.clientY);
+  };
+
+  const updateJoy = (cx: number, cy: number) => {
+    const j = joyRef.current;
+    if (!j.active) return;
+    const maxR = 36;
+    let dx = cx - j.ox;
+    let dy = cy - j.oy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > maxR) {
+      dx = (dx / dist) * maxR;
+      dy = (dy / dist) * maxR;
+    }
+    setKnob({ x: dx, y: dy });
+    manager.setTouchMove(dx / maxR, dy / maxR);
+  };
+
+  const endJoy = () => {
+    joyRef.current.active = false;
+    setKnob({ x: 0, y: 0 });
+    manager.setTouchMove(0, 0);
+  };
+
+  const totalSandboxItems = SANDBOX_OBJECTS.length + SANDBOX_ENEMIES.length + 2;
+
+  return (
+    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-2.5 sm:p-4">
+      {/* TOP ROW — Three clean, non-colliding clusters */}
+      <div className="flex items-start justify-between gap-2">
+        {/* Top Left: Stamped Wave Plate / Trial Job Ticket / Sandbox Tag */}
+        <div className="shrink-0 max-w-[44vw] sm:max-w-[270px]">
+          {hud.mode === 'survival' && (
+            <div className="plate-steel skew-hud flex items-stretch overflow-hidden">
+              <div className="flex flex-col items-center justify-center border-r-2 border-[#090D16] bg-[#FFB020] px-2.5 sm:px-3 py-1 text-[#090D16]">
+                <span className="unskew-hud font-mono-num text-[8px] sm:text-[9px] font-extrabold leading-none">
+                  WAVE
+                </span>
+                <span className="unskew-hud font-arcade text-2xl sm:text-3xl font-black leading-none">
+                  {String(hud.wave).padStart(2, '0')}
+                </span>
+              </div>
+              <div className="unskew-hud flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1">
+                <IconBotHead className="h-5 w-5 sm:h-6 sm:w-6 shrink-0" />
+                <span className="font-arcade text-xl sm:text-2xl font-black leading-none text-[#F4F1EA]">
+                  ×{hud.enemiesRemaining}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {hud.mode === 'puzzle' && hud.puzzle && (
+            <div className="plate-steel overflow-hidden">
+              <div className="flex items-center justify-between gap-2 border-b-2 border-[#090D16] bg-[#FFB020] px-2.5 py-0.5 text-[#090D16]">
+                <span className="font-arcade text-xs sm:text-sm font-black uppercase tracking-wider">
+                  TRIAL {hud.puzzle.index + 1}/{hud.puzzle.total}
+                </span>
+                <span className="rounded-[2px] bg-[#090D16] px-1.5 font-mono-num text-[10px] font-extrabold text-[#2ED573]">
+                  {hud.puzzle.current}/{hud.puzzle.target}
+                </span>
+              </div>
+              <div className="px-2.5 py-1.5 text-[11px] sm:text-xs font-bold leading-snug text-[#F4F1EA]">
+                {hud.puzzle.objectiveText}
+              </div>
+            </div>
+          )}
+
+          {hud.mode === 'sandbox' && (
+            <div className="plate-steel skew-hud flex items-stretch overflow-hidden">
+              <div className="flex items-center justify-center border-r-2 border-[#090D16] bg-[#B86BFF] px-2.5 py-1.5">
+                <span className="unskew-hud font-arcade text-sm sm:text-base font-black uppercase leading-none text-[#110620]">
+                  LAB
+                </span>
+              </div>
+              <div className="unskew-hud flex items-center gap-1.5 px-2.5 py-1">
+                <IconBotHead className="h-4 w-4 sm:h-5 sm:w-5 shrink-0" />
+                <span className="font-arcade text-lg sm:text-xl font-black leading-none text-[#F4F1EA]">
+                  ×{hud.enemiesRemaining}
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Top Center: Bold Outlined Arcade Score Counter + Slanted Combo Stamp */}
+        <div className="flex flex-col items-center">
+          <div className="plate-steel skew-hud px-3.5 sm:px-6 py-1">
+            <div className="unskew-hud flex flex-col items-center">
+              <span className="font-mono-num text-[8px] font-extrabold uppercase tracking-[0.2em] text-[#9AA6BA] leading-none">
+                SCORE
+              </span>
+              <span className="font-arcade text-2xl sm:text-4xl font-black italic leading-none tracking-wide text-[#F4F1EA]">
+                {hud.score.toLocaleString()}
+              </span>
+            </div>
+          </div>
+
+          {hud.comboCount >= 2 && (
+            <div
+              key={hud.comboCount}
+              className="animate-combo-pop mt-1.5 overflow-hidden rounded-[3px] border-2 border-[#090D16] bg-[#FFB020] shadow-[3px_3px_0_#090D16]"
+            >
+              <div className="unskew-hud flex items-center gap-1.5 px-2.5 py-0.5 font-arcade text-xs sm:text-sm font-black italic uppercase tracking-wider text-[#090D16]">
+                <span className="rounded-[2px] bg-[#090D16] px-1 text-[#FFD66B]">
+                  ×{hud.comboCount}
+                </span>
+                <span>{hud.comboLabel}</span>
+              </div>
+              <div className="h-1 w-full bg-[#090D16]">
+                <div
+                  className="h-full bg-[#F23E5C]"
+                  style={{ width: `${Math.round(hud.comboTimerRatio * 100)}%` }}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Top Right: Compact Tactile Utility Buttons */}
+        <div className="pointer-events-auto flex shrink-0 items-center gap-1 sm:gap-1.5">
+          {hud.gamepadConnected && (
+            <div
+              className="hidden md:flex h-9 items-center gap-1 rounded-[4px] border-2 border-[#090D16] bg-[#131A26] px-2 text-[#2ED573] shadow-[0_3px_0_#090D16]"
+              title="Controller Connected"
+            >
+              <IconGamepad className="h-4 w-4" />
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => manager.toggleMute()}
+            className="btn-arcade btn-steel flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center"
+            title="Mute / Unmute"
+            aria-label={save.settings.muted ? 'Unmute' : 'Mute'}
+          >
+            {save.settings.muted ? (
+              <VolumeX className="h-4 w-4 text-[#F23E5C]" />
+            ) : (
+              <Volume2 className="h-4 w-4 text-[#18E6FF]" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => manager.restartGame()}
+            className="btn-arcade btn-steel flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center"
+            title="Restart (R)"
+            aria-label="Restart"
+          >
+            <RotateCcw className="h-4 w-4 text-[#FFB020]" />
+          </button>
+          <button
+            type="button"
+            onClick={() => manager.togglePause()}
+            className="btn-arcade btn-steel flex h-8 sm:h-9 items-center justify-center gap-1 px-2 sm:px-2.5"
+            title="Pause (ESC)"
+            aria-label="Pause"
+          >
+            <Pause className="h-4 w-4 fill-current" />
+            {isPad && (
+              <span className="hidden sm:inline-flex">
+                <PadGlyph button="START" brand={brand} size="xs" />
+              </span>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* FLOATING BANNER & TOAST LAYER (detached from top flex row so it never squeezes mobile HUD) */}
+      <div className="pointer-events-none fixed inset-x-0 top-[68px] sm:top-[84px] flex flex-col items-center gap-2 px-3">
+        {hud.waveBanner && (
+          <div
+            key={hud.waveBanner}
+            className="animate-banner-slam flex items-stretch overflow-hidden rounded-[4px] border-[3px] border-[#090D16] bg-[#161E2C] shadow-[5px_5px_0_#090D16]"
+          >
+            <span className="hazard-stripe w-3 sm:w-4 border-r-2 border-[#090D16]" />
+            <span className="unskew-hud whitespace-nowrap px-3.5 sm:px-6 py-1 sm:py-1.5 font-arcade text-base sm:text-2xl font-black italic uppercase tracking-[0.12em] text-[#FFD66B]">
+              {hud.waveBanner}
+            </span>
+            <span className="hazard-stripe w-3 sm:w-4 border-l-2 border-[#090D16]" />
+          </div>
+        )}
+
+        {/* Adaptive first-time micro-cue until player snaps their very first tether */}
+        {!hud.waveBanner &&
+          hud.totalTethersMade === 0 &&
+          !save.tutorialDone &&
+          hud.mode !== 'sandbox' && (
+            <div className="plate-steel inline-flex items-center gap-2 px-3 py-1 text-xs font-bold uppercase tracking-wider text-[#F4F1EA]">
+              {isPad ? (
+                <>
+                  <PadGlyph button="RS" brand={brand} size="xs" />
+                  <span>{hud.hasSourceSelected ? 'Aim 2nd object ·' : 'Aim object ·'}</span>
+                  <PadGlyph button="RT" brand={brand} size="xs" />
+                  <span className="text-[#18E6FF]">{hud.hasSourceSelected ? 'SNAP!' : 'GRAB'}</span>
+                </>
+              ) : isTouch ? (
+                <span className="text-[#7AF4FF]">
+                  {hud.hasSourceSelected ? 'Tap a 2nd object to SNAP!' : 'Tap or drag between two objects'}
+                </span>
+              ) : (
+                <>
+                  <KeyCap label="LMB" size="xs" />
+                  <span className="text-[#7AF4FF]">
+                    {hud.hasSourceSelected ? 'Click a 2nd object to SNAP!' : 'Click or drag two objects to link'}
+                  </span>
+                </>
+              )}
+            </div>
+          )}
+
+        {/* Status Toast */}
+        {hud.statusToast && (
+          <div className="skew-hud rounded-[3px] border-2 border-[#090D16] bg-[#FFB020] px-3 py-0.5 shadow-[3px_3px_0_#090D16]">
+            <span className="unskew-hud inline-block font-arcade text-sm font-black uppercase tracking-wider text-[#090D16]">
+              {hud.statusToast}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* SANDBOX PARTS LOCKER (right edge, only in Sandbox mode) */}
+      {hud.mode === 'sandbox' && (
+        <div
+          className={`pointer-events-auto self-end my-auto plate-steel overflow-hidden w-[166px] sm:w-[196px] ${
+            hud.sandboxPadFocus ? 'pad-focus' : ''
+          }`}
+        >
+          <div className="hazard-stripe h-1.5 w-full border-b border-[#090D16]" />
+          <button
+            type="button"
+            onClick={() => setSandboxOpen(!sandboxOpen)}
+            className="flex w-full items-center justify-between border-b-2 border-[#090D16] bg-[#141B26] px-2.5 py-1.5 font-arcade text-sm font-black uppercase tracking-wider text-[#FFB020] cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <span>Parts Rack</span>
+              {isPad && <PadGlyph button="L3" brand={brand} size="xs" />}
+            </span>
+            {sandboxOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+          </button>
+
+          {sandboxOpen && (
+            <div className="p-2 space-y-2">
+              <div className="grid grid-cols-2 gap-1">
+                {SANDBOX_OBJECTS.map((k, i) => {
+                  const spec = OBJECT_SPECS[k];
+                  const focused = isPad && hud.sandboxPadFocus && sandboxIdx === i;
+                  return (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => manager.spawnSandboxObject(k)}
+                      className={`flex items-center gap-1.5 rounded-[3px] border-[1.5px] border-[#090D16] bg-[#253044] hover:bg-[#33425C] active:translate-y-0.5 px-1.5 py-1 font-arcade text-xs font-extrabold uppercase text-[#F4F1EA] cursor-pointer ${
+                        focused ? 'pad-focus' : ''
+                      }`}
+                    >
+                      <span
+                        className="h-2.5 w-1.5 shrink-0 rounded-[1px] border border-[#090D16]"
+                        style={{ backgroundColor: spec.color }}
+                      />
+                      <span className="truncate">{spec.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="border-t-2 border-[#090D16] pt-1.5">
+                <div className="mb-1 font-mono-num text-[9px] font-bold uppercase tracking-wider text-[#F23E5C]">
+                  // Bots
+                </div>
+                <div className="grid grid-cols-2 gap-1">
+                  {SANDBOX_ENEMIES.map((k, i) => {
+                    const spec = ENEMY_SPECS[k];
+                    const focused =
+                      isPad && hud.sandboxPadFocus && sandboxIdx === SANDBOX_OBJECTS.length + i;
+                    return (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => manager.spawnSandboxEnemy(k)}
+                        className={`flex items-center gap-1.5 rounded-[3px] border-[1.5px] border-[#090D16] bg-[#361C28] hover:bg-[#4E2638] active:translate-y-0.5 px-1.5 py-1 font-arcade text-xs font-extrabold uppercase text-[#FFE8EC] cursor-pointer ${
+                          focused ? 'pad-focus' : ''
+                        }`}
+                      >
+                        <span
+                          className="h-2.5 w-1.5 shrink-0 rounded-[1px] border border-[#090D16]"
+                          style={{ backgroundColor: spec.color }}
+                        />
+                        <span className="truncate">{spec.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex gap-1.5 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => manager.detonateAllSandbox()}
+                  className={`btn-arcade btn-coral flex flex-1 items-center justify-center gap-1 py-1 text-sm font-black ${
+                    isPad && hud.sandboxPadFocus && sandboxIdx === totalSandboxItems - 2
+                      ? 'pad-focus'
+                      : ''
+                  }`}
+                >
+                  <IconDetonator className="h-3.5 w-3.5" />
+                  <span>Boom</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => manager.toggleSandboxInvincible()}
+                  className={`btn-arcade flex items-center justify-center px-2.5 py-1 ${
+                    hud.sandboxInvincible ? 'btn-cyan' : 'btn-steel text-[#9AA6BA]'
+                  } ${
+                    isPad && hud.sandboxPadFocus && sandboxIdx === totalSandboxItems - 1
+                      ? 'pad-focus'
+                      : ''
+                  }`}
+                  title="Toggle God Mode"
+                  aria-label="Toggle God Mode"
+                >
+                  <Shield className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* BOTTOM ROW */}
+      <div className="flex items-end justify-between gap-1.5 sm:gap-3">
+        {/* Bottom Left: Industrial Virtual Joystick (touch) + Single-Tile Scrollable Linkage Selector */}
+        <div className="flex flex-col items-start gap-2.5">
+          {isTouch && !isPad && (
+            <div
+              onPointerDown={handleJoyDown}
+              onPointerMove={(e) => updateJoy(e.clientX, e.clientY)}
+              onPointerUp={endJoy}
+              onPointerCancel={endJoy}
+              className="pointer-events-auto relative flex h-24 w-24 items-center justify-center rounded-full border-[3px] border-[#090D16] bg-[#161E2C]/85 shadow-[0_4px_0_#090D16,inset_0_0_0_3px_#2D3950] touch-none"
+            >
+              <span className="pointer-events-none absolute top-1.5 h-1.5 w-1.5 rounded-full bg-[#FFB020]/70" />
+              <span className="pointer-events-none absolute bottom-1.5 h-1.5 w-1.5 rounded-full bg-[#FFB020]/70" />
+              <span className="pointer-events-none absolute left-1.5 h-1.5 w-1.5 rounded-full bg-[#FFB020]/70" />
+              <span className="pointer-events-none absolute right-1.5 h-1.5 w-1.5 rounded-full bg-[#FFB020]/70" />
+              <div
+                className="h-10 w-10 rounded-full border-2 border-[#090D16] bg-[#FFB020] shadow-[0_3px_0_#9E5700,inset_0_2px_0_rgba(255,255,255,0.6)]"
+                style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }}
+              />
+            </div>
+          )}
+
+          {/* Single-Tile Side-Scrollable Linkage Box */}
+          <div
+            className={`pointer-events-auto plate-steel flex flex-col items-center gap-1 px-2 sm:px-2.5 py-1.5 w-[154px] sm:w-[216px] ${
+              tensionCritical ? 'animate-tension-jitter' : ''
+            }`}
+          >
+            <div className="flex w-full items-center gap-1">
+              <button
+                type="button"
+                onClick={() => cycleTether(-1)}
+                disabled={visibleTethers.length <= 1}
+                className={`flex h-8 w-7 shrink-0 items-center justify-center rounded-[3px] border-2 border-[#090D16] bg-[#121926] text-[#C8D0DE] transition ${
+                  visibleTethers.length > 1
+                    ? 'hover:bg-[#1E283B] hover:text-[#F4F1EA] active:translate-y-0.5 cursor-pointer'
+                    : 'opacity-40 cursor-default'
+                }`}
+                title="Previous Linkage"
+                aria-label="Previous Linkage"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+
+              <div className="min-w-0 flex-1 overflow-hidden rounded-[3px] border-2 border-[#090D16] bg-[#0B101A]">
+                <div
+                  className="flex transition-transform duration-200 ease-out"
+                  style={{ transform: `translateX(-${activeTetherIdx * 100}%)` }}
+                >
+                  {visibleTethers.map((id) => {
+                    const cfg = TETHER_TYPES[id];
+                    return (
+                      <div
+                        key={id}
+                        className="flex h-7 w-full shrink-0 items-center justify-center gap-1.5 px-2 font-arcade text-xs sm:text-sm font-black uppercase tracking-wider text-[#090D16] shadow-[inset_0_1px_0_rgba(255,255,255,0.5)]"
+                        style={{ backgroundColor: cfg.color }}
+                        title={cfg.name}
+                      >
+                        <TetherIcon id={id} className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">{cfg.shortName}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => cycleTether(1)}
+                disabled={visibleTethers.length <= 1}
+                className={`flex h-8 w-7 shrink-0 items-center justify-center rounded-[3px] border-2 border-[#090D16] bg-[#121926] text-[#C8D0DE] transition ${
+                  visibleTethers.length > 1
+                    ? 'hover:bg-[#1E283B] hover:text-[#F4F1EA] active:translate-y-0.5 cursor-pointer'
+                    : 'opacity-40 cursor-default'
+                }`}
+                title="Next Linkage (Q)"
+                aria-label="Next Linkage"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Anchor slot pips + live peak rope tension bar + cycle hint */}
+            <div className="flex w-full items-center justify-between gap-1.5 px-0.5">
+              <div className="flex items-center gap-1">
+                {Array.from({ length: hud.maxTethers }).map((_, i) => {
+                  const filled = i < hud.activeTethers;
+                  return (
+                    <span
+                      key={i}
+                      className="h-2 w-2 sm:w-2.5 rounded-[1px] border border-[#090D16]"
+                      style={{ backgroundColor: filled ? activeCfg.color : '#0E1420' }}
+                    />
+                  );
+                })}
+                <span className="ml-0.5 font-mono-num text-[10px] font-extrabold text-[#F4F1EA]">
+                  {hud.activeTethers}/{hud.maxTethers}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1">
+                {hud.activeTethers > 0 && (
+                  <div
+                    className="hidden sm:flex items-center gap-1"
+                    title="Peak Rope Tension"
+                  >
+                    <div className="h-2 w-9 overflow-hidden rounded-[1px] border border-[#090D16] bg-[#0B101A]">
+                      <div
+                        className="h-full transition-all duration-75"
+                        style={{ width: `${tensionPct}%`, backgroundColor: tensionColor }}
+                      />
+                    </div>
+                  </div>
+                )}
+                {isPad ? (
+                  <span className="hidden sm:inline-flex items-center gap-0.5">
+                    <PadGlyph button="LB" brand={brand} size="xs" />
+                    <PadGlyph button="RB" brand={brand} size="xs" />
+                  </span>
+                ) : (
+                  !isTouch && (
+                    <span className="hidden md:inline-flex">
+                      <KeyCap label="Q" size="xs" />
+                    </span>
+                  )
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Bottom Center: Segmented HP Gauge */}
+        <div
+          className={`plate-steel skew-hud px-3 sm:px-4 py-1.5 sm:py-2 w-[132px] sm:w-[232px] ${
+            !isGod && hpRatio <= 0.28 ? 'animate-hp-warn' : ''
+          }`}
+        >
+          <div className="unskew-hud">
+            <div className="flex items-baseline justify-between leading-none">
+              <span className="font-arcade text-xs sm:text-sm font-black uppercase tracking-wider text-[#B4BCCB]">
+                HULL
+              </span>
+              <span className="font-arcade text-base sm:text-xl font-black text-[#F4F1EA]">
+                {isGod ? '∞' : hud.playerHp}
+                {!isGod && (
+                  <span className="font-mono-num text-[9px] sm:text-[10px] font-bold text-[#8E9AB0]">
+                    /{hud.playerMaxHp}
+                  </span>
+                )}
+              </span>
+            </div>
+            <div className="mt-1 flex gap-[2px] sm:gap-[3px] rounded-[2px] border-[1.5px] border-[#090D16] bg-[#0B101A] p-[2px]">
+              {Array.from({ length: hpCells }).map((_, i) => (
+                <span
+                  key={i}
+                  className="h-2 sm:h-2.5 flex-1 rounded-[1px] transition-colors duration-100"
+                  style={{ backgroundColor: i < hpFilled ? hpColor : '#1E2738' }}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Bottom Right: Physical Action Switches (LINK on gamepad, CUT, DASH) */}
+        <div className="pointer-events-auto flex items-end gap-1.5 sm:gap-2">
+          {isPad && (
+            <div
+              className={`hidden sm:flex h-[54px] min-w-[50px] flex-col items-center justify-center gap-1 rounded-[5px] border-[2.5px] border-[#090D16] px-2.5 shadow-[0_4px_0_#0D131D,0_6px_0_#090D16] ${
+                hud.hasSourceSelected
+                  ? 'bg-[#18E6FF] text-[#090D16]'
+                  : hud.reticleLocked
+                    ? 'bg-[#2A3750] text-[#18E6FF]'
+                    : 'bg-[#1A2232] text-[#8E9AB0]'
+              }`}
+            >
+              <IconHook className="h-[18px] w-[18px]" />
+              <PadGlyph button="RT" brand={brand} size="xs" />
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => manager.triggerSnapTether(false)}
+            disabled={hud.activeTethers === 0 && !hud.hasSourceSelected}
+            className={`btn-arcade flex h-[50px] sm:h-[54px] min-w-[46px] sm:min-w-[50px] flex-col items-center justify-center gap-1 px-2.5 sm:px-3 ${
+              hud.activeTethers > 0 || hud.hasSourceSelected
+                ? 'btn-coral'
+                : 'btn-steel opacity-55 cursor-default'
+            }`}
+            title="Cut Tether (E / Right Click / B)"
+            aria-label="Cut Tether"
+          >
+            <IconCutters className="h-[17px] w-[17px] sm:h-[18px] sm:w-[18px]" />
+            {isTouch && !isPad ? (
+              <span className="font-mono-num text-[9px] font-extrabold leading-none">CUT</span>
+            ) : (
+              <PromptGlyph device={hud.inputDevice} brand={brand} pad="B" kbm="E" size="xs" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => manager.triggerDodge()}
+            className={`btn-arcade relative overflow-hidden flex h-[50px] sm:h-[54px] min-w-[48px] sm:min-w-[54px] flex-col items-center justify-center gap-1 px-2.5 sm:px-3.5 ${
+              hud.dodgeReadyRatio >= 1 ? 'btn-cyan' : 'btn-steel text-[#9AA6BA]'
+            }`}
+            title="Dodge Dash (SPACE / LT)"
+            aria-label="Dodge Dash"
+          >
+            {hud.dodgeReadyRatio < 1 && (
+              <div
+                className="pointer-events-none absolute bottom-0 left-0 right-0 bg-[#18E6FF]/35 transition-all duration-75"
+                style={{ height: `${Math.round(hud.dodgeReadyRatio * 100)}%` }}
+              />
+            )}
+            <IconDash className="relative h-[17px] w-[17px] sm:h-[18px] sm:w-[18px]" />
+            <span className="relative flex">
+              {isTouch && !isPad ? (
+                <span className="font-mono-num text-[9px] font-extrabold leading-none">DASH</span>
+              ) : (
+                <PromptGlyph device={hud.inputDevice} brand={brand} pad="LT" kbm="SPC" size="xs" />
+              )}
+            </span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
