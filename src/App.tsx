@@ -39,6 +39,29 @@ export function App() {
 
     setSave(gm.save.getData());
     setManager(gm);
+
+    const requestFullscreen = () => {
+      if (document.fullscreenElement) return;
+      const root = document.documentElement as HTMLElement & {
+        webkitRequestFullscreen?: () => Promise<void> | void;
+      };
+      if (root.requestFullscreen) {
+        void root.requestFullscreen().catch(() => {});
+      } else if (root.webkitRequestFullscreen) {
+        try {
+          void root.webkitRequestFullscreen();
+        } catch {
+          // Ignore fullscreen restrictions
+        }
+      }
+    };
+
+    // Attempt fullscreen immediately on load, and on first user gesture if browser blocks unprompted fullscreen
+    requestFullscreen();
+    const onFirstGesture = () => requestFullscreen();
+    window.addEventListener('pointerdown', onFirstGesture, { once: true, passive: true });
+    window.addEventListener('keydown', onFirstGesture, { once: true, passive: true });
+
     gm.mount(el).catch((err: unknown) => {
       console.error('SNAPLINE failed to start', err);
       if (!cancelled) setBootError('WebGL or WebAssembly is unavailable in this browser.');
@@ -46,6 +69,8 @@ export function App() {
 
     return () => {
       cancelled = true;
+      window.removeEventListener('pointerdown', onFirstGesture);
+      window.removeEventListener('keydown', onFirstGesture);
       unsubHud();
       unsubResults();
       unsubSave();
@@ -59,7 +84,7 @@ export function App() {
   const phase = hud?.phase ?? 'menu';
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-[#0B101B]">
+    <div className="relative h-dvh w-screen overflow-hidden bg-[#0B101B]">
       {/* Full-viewport Three.js WebGL game world (decoupled from React render loop) */}
       <div
         ref={containerRef}

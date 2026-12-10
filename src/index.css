@@ -28,7 +28,7 @@
   body,
   #root {
     width: 100%;
-    height: 100%;
+    height: 100dvh;
     margin: 0;
     padding: 0;
     overflow: hidden;
@@ -39,6 +39,19 @@
     -webkit-user-select: none;
     user-select: none;
     -webkit-tap-highlight-color: transparent;
+  }
+}
+
+/* Compact layout adjustments for short mobile landscape viewports */
+@media (max-height: 520px) and (orientation: landscape) {
+  .landscape-compact-logo img {
+    width: 210px !important;
+  }
+  .landscape-compact-hide {
+    display: none !important;
+  }
+  .landscape-compact-pad {
+    padding: 0.5rem 0.85rem !important;
   }
 }
 

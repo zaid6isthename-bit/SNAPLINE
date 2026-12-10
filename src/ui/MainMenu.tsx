@@ -314,7 +314,7 @@ export function MainMenu({ manager, save, input }: MainMenuProps) {
   const filledXp = Math.round(xpRatio * xpSegments);
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-3.5 sm:p-6">
+    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-3.5 sm:p-6 landscape-compact-pad overflow-y-auto">
       {/* Subtle left vignette on desktop so bold left-anchored menu pops while keeping 3D arena bright */}
       <div
         className="pointer-events-none fixed inset-0 -z-10"
@@ -396,10 +396,10 @@ export function MainMenu({ manager, save, input }: MainMenuProps) {
       </div>
 
       {/* MAIN TITLE BLOCK — Left-anchored on desktop so the live 3D arena shines on the right */}
-      <div className="my-auto flex flex-col items-center sm:items-start text-center sm:text-left sm:pl-2 md:pl-4 max-w-full sm:max-w-[460px]">
+      <div className="my-auto flex flex-col items-center sm:items-start text-center sm:text-left sm:pl-2 md:pl-4 max-w-full sm:max-w-[460px] landscape-compact-logo">
         <SnaplineLogo />
 
-        <p className="mt-2 font-arcade text-base sm:text-[17px] font-extrabold uppercase leading-snug tracking-[0.09em] text-[#F4F1EA] text-ink-sm">
+        <p className="mt-2 font-arcade text-base sm:text-[17px] font-extrabold uppercase leading-snug tracking-[0.09em] text-[#F4F1EA] text-ink-sm landscape-compact-hide">
           Everything is connected.<br />
           <span className="text-[#FFD66B]">Everything can go wrong.</span>
         </p>

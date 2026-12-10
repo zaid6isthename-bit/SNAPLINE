@@ -148,7 +148,7 @@ export function HUD({ manager, hud, save }: HudProps) {
   const totalSandboxItems = SANDBOX_OBJECTS.length + SANDBOX_ENEMIES.length + 2;
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-2.5 sm:p-4">
+    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-2.5 sm:p-4 landscape-compact-pad">
       {/* TOP ROW — Three clean, non-colliding clusters */}
       <div className="flex items-start justify-between gap-2">
         {/* Top Left: Stamped Wave Plate / Trial Job Ticket / Sandbox Tag */}
