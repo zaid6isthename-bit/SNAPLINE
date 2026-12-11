@@ -172,7 +172,7 @@ export class PhysicsManager {
     const limit = PHYSICS.ARENA_HALF_SIZE - 0.2;
 
     this.byBodyHandle.forEach((e) => {
-      if (e.isStatic) return;
+      if (e.isStatic || e.isRemote) return;
       const t = e.body.translation();
       const v = e.body.linvel();
       let x = t.x;

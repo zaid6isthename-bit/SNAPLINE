@@ -723,6 +723,7 @@ export class GameWorld {
       this.spawnNextWave();
       this.showWaveBanner('CHAOS CO-OP · WORK TOGETHER', 2.4);
     } else {
+      this.spawnNextWave();
       this.showWaveBanner('TETHER WARS · LAST BOT STANDING', 2.4);
     }
 
@@ -870,19 +871,24 @@ export class GameWorld {
   private updateMultiplayerSync(realDt: number): void {
     if (!this.mpClient || this.phase !== 'playing') return;
 
-    // Smoothly interpolate remote players
+    // Smoothly interpolate remote players (direct body translation prevents physics substep jitter/flicker)
     this.remotePlayers.forEach((ent, sid) => {
       const target = this.remoteTargets.get(sid);
       if (!target || ent.destroyed) return;
-      const alpha = 1 - Math.exp(-14 * realDt);
+      const alpha = 1 - Math.exp(-16 * realDt);
       const nx = ent.x + (target.x - ent.x) * alpha;
-      const ny = ent.y + (target.y - ent.y) * alpha;
+      const ny = Math.max(ent.restY, ent.y + (target.y - ent.y) * alpha);
       const nz = ent.z + (target.z - ent.z) * alpha;
-      ent.body.setNextKinematicTranslation({ x: nx, y: ny, z: nz });
+      ent.body.setTranslation({ x: nx, y: ny, z: nz }, true);
       ent.x = nx;
       ent.y = ny;
       ent.z = nz;
-      ent.facingAngle = target.facingAngle;
+      // Shortest-angle interpolation for smooth rotation
+      const curAngle = ent.facingAngle ?? 0;
+      let diff = (target.facingAngle - curAngle) % (Math.PI * 2);
+      if (diff > Math.PI) diff -= Math.PI * 2;
+      if (diff < -Math.PI) diff += Math.PI * 2;
+      ent.facingAngle = curAngle + diff * alpha;
       const spd = Math.hypot(ent.vx, ent.vz);
       if (spd > 0.3) ent.walkPhase = (ent.walkPhase ?? 0) + realDt * spd * 1.4;
     });
@@ -2691,7 +2697,7 @@ export class GameWorld {
   }
 
   private updateModeProgression(realDt: number): void {
-    if ((this.mode === 'survival' || this.mode === 'sandbox') && (!this.mpClient || this.mpMode === 'COOP_CHAOS')) {
+    if (this.mode === 'survival' || this.mode === 'sandbox') {
       if (this.entities.getEnemyCount() > 0) return;
       if (this.waveIntermission <= 0) {
         const waveBonus = this.score.addWaveBonus(this.waves.currentWave);
