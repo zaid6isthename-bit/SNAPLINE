@@ -5,7 +5,7 @@ import type {
   RunResultSnapshot,
   SaveData,
 } from '@/core/types';
-import type { RoomSnapshot } from '@/multiplayer/MultiplayerClient';
+import type { MatchEndedData, RoomSnapshot } from '@/multiplayer/MultiplayerClient';
 
 export type GatePhase = 'idle' | 'closing' | 'closed' | 'opening';
 
@@ -17,6 +17,7 @@ export interface GameEvents {
   padNav: PadNavAction;
   gate: GatePhase;
   lobby: RoomSnapshot | null;
+  matchEnded: MatchEndedData | null;
 }
 
 type Listener<T> = (payload: T) => void;

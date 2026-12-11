@@ -27,6 +27,7 @@ export class PhysicsRoom extends Room {
     PhysicsRoom.codeToRoomId.set(code, this.roomId);
 
     this.tetherSeq = 1;
+    this.matchStartCount = 0;
     this.setState({
       roomCode: code,
       mode: options.mode === "TETHER_WARS" ? "TETHER_WARS" : "COOP_CHAOS",
@@ -81,11 +82,15 @@ export class PhysicsRoom extends Room {
       this.state.status = "playing";
       this.state.seed = Math.floor(Math.random() * 1_000_000);
       this.state.tethers = [];
-      for (const p of Object.values(this.state.players)) {
+      const allPlayers = Object.values(this.state.players);
+      this.matchStartCount = allPlayers.length;
+      for (const p of allPlayers) {
         p.hp = 100;
         p.alive = true;
+        p.spectator = false;
         p.score = 0;
         p.eliminations = 0;
+        p.placement = 0;
       }
       this.broadcast("match:started", {
         mode: this.state.mode,
@@ -104,6 +109,8 @@ export class PhysicsRoom extends Room {
         p.ready = false;
         p.hp = 100;
         p.alive = true;
+        p.spectator = false;
+        p.placement = 0;
       }
       this.broadcast("match:lobby", {});
       this.broadcastState();
@@ -111,16 +118,27 @@ export class PhysicsRoom extends Room {
 
     this.onMessage("player:state", (client, data) => {
       const p = this.state.players[client.sessionId];
-      if (!p || !data) return;
+      if (!p || !data || p.spectator) return;
+      if (!p.alive) return;
       p.x = Number(data.x) || 0;
       p.y = Number(data.y) || 0;
       p.z = Number(data.z) || 0;
       p.vx = Number(data.vx) || 0;
       p.vz = Number(data.vz) || 0;
       p.facingAngle = Number(data.facingAngle) || 0;
-      if (typeof data.hp === "number") p.hp = data.hp;
-      if (typeof data.alive === "boolean") p.alive = data.alive;
+      if (typeof data.hp === "number") p.hp = Math.max(0, data.hp);
       if (typeof data.score === "number") p.score = data.score;
+      const becameDead = data.alive === false || p.hp <= 0;
+      if (becameDead && p.alive) {
+        const aliveBefore = Object.values(this.state.players).filter((x) => x.alive && !x.spectator).length;
+        p.alive = false;
+        p.hp = 0;
+        p.placement = aliveBefore;
+        this.state.tethers = this.state.tethers.filter((t) => t.ownerId !== client.sessionId);
+        this.broadcastState();
+        this.checkTetherWarsWinner();
+        return;
+      }
       this.broadcast("player:sync", { sessionId: client.sessionId, ...p }, { except: client });
     });
 
@@ -182,6 +200,44 @@ export class PhysicsRoom extends Room {
     });
   }
 
+  checkTetherWarsWinner() {
+    if (this.state.mode !== "TETHER_WARS" || this.state.status !== "playing") return;
+    const allPlayers = Object.values(this.state.players);
+    const alivePlayers = allPlayers.filter((p) => p.alive && !p.spectator);
+    if (this.matchStartCount >= 2 && alivePlayers.length <= 1) {
+      this.state.status = "ended";
+      const winner = alivePlayers[0] ?? null;
+      if (winner) winner.placement = 1;
+      const scorecard = [...allPlayers]
+        .filter((p) => !p.spectator || p.placement > 0)
+        .sort((a, b) => {
+          if (a.sessionId === winner?.sessionId) return -1;
+          if (b.sessionId === winner?.sessionId) return 1;
+          const pa = a.placement || 99;
+          const pb = b.placement || 99;
+          if (pa !== pb) return pa - pb;
+          return b.score - a.score;
+        })
+        .map((p) => ({
+          sessionId: p.sessionId,
+          name: p.name,
+          skinId: p.skinId,
+          slot: p.slot,
+          alive: p.alive,
+          hp: p.hp,
+          score: p.score,
+          eliminations: p.eliminations,
+          isWinner: p.sessionId === winner?.sessionId,
+        }));
+      this.broadcast("match:ended", {
+        mode: this.state.mode,
+        winnerId: winner?.sessionId ?? null,
+        scorecard,
+      });
+      this.broadcastState();
+    }
+  }
+
   broadcastState() {
     this.broadcast("room:state", {
       roomId: this.roomId,
@@ -213,6 +269,8 @@ export class PhysicsRoom extends Room {
     ];
     const sp = spawns[slot % spawns.length];
 
+    const joiningMidMatch = this.state.mode === "TETHER_WARS" && this.state.status !== "lobby";
+
     this.state.players[client.sessionId] = {
       sessionId: client.sessionId,
       name:
@@ -224,19 +282,29 @@ export class PhysicsRoom extends Room {
       ready: false,
       isHost: client.sessionId === this.state.hostId,
       micEnabled: false,
+      spectator: joiningMidMatch,
+      placement: 0,
       x: sp.x,
       y: 1.5,
       z: sp.z,
       vx: 0,
       vz: 0,
       facingAngle: 0,
-      hp: 100,
-      alive: true,
+      hp: joiningMidMatch ? 0 : 100,
+      alive: !joiningMidMatch,
       score: 0,
       eliminations: 0,
     };
 
     this.broadcastState();
+    if (joiningMidMatch && this.state.status === "playing") {
+      client.send("match:started", {
+        mode: this.state.mode,
+        arenaId: this.state.arenaId,
+        seed: this.state.seed,
+        players: this.state.players,
+      });
+    }
   }
 
   onLeave(client) {
@@ -251,6 +319,7 @@ export class PhysicsRoom extends Room {
       }
     }
     this.broadcastState();
+    this.checkTetherWarsWinner();
   }
 
   onDispose() {

@@ -9,8 +9,10 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { PLAYER_SKINS } from '@/config/constants';
 import type { GameManager } from '@/core/GameManager';
 import type { HudSnapshot, SaveData } from '@/core/types';
+import type { RoomSnapshot } from '@/multiplayer/MultiplayerClient';
 import type { VoiceSnapshot } from '@/multiplayer/VoiceChatManager';
 import { TETHER_ORDER, TETHER_TYPES } from '@/tether/TetherTypes';
 import {
@@ -27,9 +29,10 @@ interface HudProps {
   manager: GameManager;
   hud: HudSnapshot;
   save: SaveData;
+  lobby?: RoomSnapshot | null;
 }
 
-export function HUD({ manager, hud, save }: HudProps) {
+export function HUD({ manager, hud, save, lobby }: HudProps) {
   const [isTouch, setIsTouch] = useState(false);
   const joyRef = useRef<{ active: boolean; id: number; ox: number; oy: number }>({
     active: false,
@@ -50,6 +53,14 @@ export function HUD({ manager, hud, save }: HudProps) {
     return manager.mp.voice.subscribe(setVoice);
   }, [manager]);
   const isMultiplayer = manager.mp.isConnected();
+  const myId = manager.mp.getSessionId();
+  const mpPlayers = lobby
+    ? Object.values(lobby.players)
+        .filter((p) => !p.spectator)
+        .sort((a, b) => a.slot - b.slot)
+    : [];
+  const aliveMpCount = mpPlayers.filter((p) => p.alive).length;
+  const isTetherWars = isMultiplayer && lobby?.mode === 'TETHER_WARS';
   const brand = hud.gamepadBrand;
   const isGod = hud.mode === 'sandbox' && hud.sandboxInvincible;
   const hpRatio = isGod ? 1 : Math.max(0, Math.min(1, hud.playerHp / Math.max(1, hud.playerMaxHp)));
@@ -145,20 +156,105 @@ export function HUD({ manager, hud, save }: HudProps) {
 
           {hud.mode === 'sandbox' && (
             <div className="plate-steel skew-hud flex items-stretch overflow-hidden">
-              <div className="flex flex-col items-center justify-center border-r-2 border-[#090D16] bg-[#B86BFF] px-2.5 py-1">
+              <div
+                className={`flex flex-col items-center justify-center border-r-2 border-[#090D16] px-2.5 py-1 ${
+                  isTetherWars ? 'bg-[#F23E5C]' : 'bg-[#B86BFF]'
+                }`}
+              >
                 <span className="unskew-hud font-mono-num text-[8px] font-extrabold leading-none text-[#110620]">
-                  LAB
+                  {isTetherWars ? 'TETHER' : 'LAB'}
                 </span>
                 <span className="unskew-hud font-arcade text-xl sm:text-2xl font-black leading-none text-[#110620]">
-                  W{String(hud.wave).padStart(2, '0')}
+                  {isTetherWars ? 'WARS' : `W${String(hud.wave).padStart(2, '0')}`}
                 </span>
               </div>
               <div className="unskew-hud flex items-center gap-1.5 px-2.5 py-1">
                 <IconBotHead className="h-4 w-4 sm:h-5 sm:w-5 shrink-0" />
                 <span className="font-arcade text-lg sm:text-xl font-black leading-none text-[#F4F1EA]">
-                  ×{hud.enemiesRemaining}
+                  ×{isTetherWars ? aliveMpCount : hud.enemiesRemaining}
                 </span>
               </div>
+            </div>
+          )}
+
+          {/* Multiplayer All-Players Health & Mute Roster */}
+          {isMultiplayer && mpPlayers.length > 0 && (
+            <div className="pointer-events-auto mt-2 space-y-1 w-[170px] sm:w-[225px]">
+              {mpPlayers.map((p) => {
+                const skin = PLAYER_SKINS.find((s) => s.id === p.skinId) ?? PLAYER_SKINS[0];
+                const isMe = p.sessionId === myId;
+                const liveHp = isMe ? hud.playerHp : Math.max(0, Math.round(p.hp));
+                const hpPct = p.alive ? Math.max(0, Math.min(100, liveHp)) : 0;
+                const isMutedPeer = voice.mutedPeerIds.includes(p.sessionId);
+                const isSpeaking = voice.speakingIds.includes(p.sessionId);
+                const isSpecTarget = hud.spectating && hud.spectatingTargetId === p.sessionId;
+                const canClickSpectate = hud.spectating && !isMe && p.alive;
+                return (
+                  <div
+                    key={p.sessionId}
+                    onClick={() => {
+                      if (canClickSpectate) manager.setSpectateTarget(p.sessionId);
+                    }}
+                    className={`flex items-center gap-1.5 rounded-[4px] border-2 px-2 py-1 bg-[#0E1420]/90 shadow-[0_2px_0_#090D16] ${
+                      isSpecTarget
+                        ? 'border-[#18E6FF]'
+                        : isSpeaking
+                          ? 'border-[#2ED573]'
+                          : 'border-[#090D16]'
+                    } ${canClickSpectate ? 'cursor-pointer hover:bg-[#172133]' : ''} ${
+                      !p.alive ? 'opacity-55' : ''
+                    }`}
+                  >
+                    <span
+                      className="h-3 w-3 shrink-0 rounded-[2px] border border-[#090D16]"
+                      style={{ backgroundColor: `#${skin.accent.toString(16).padStart(6, '0')}` }}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1 leading-none">
+                        <span className="truncate font-arcade text-[11px] font-black uppercase text-[#F4F1EA]">
+                          {p.name}
+                          {isMe ? ' (YOU)' : ''}
+                        </span>
+                        <span className="font-mono-num text-[9px] font-extrabold text-[#C4CCD9]">
+                          {p.alive ? `${hpPct}` : 'KO'}
+                        </span>
+                      </div>
+                      <div className="mt-1 h-1.5 w-full overflow-hidden rounded-[1px] bg-[#1C2536]">
+                        <div
+                          className="h-full transition-all duration-100"
+                          style={{
+                            width: `${hpPct}%`,
+                            backgroundColor:
+                              hpPct > 55 ? '#2ED573' : hpPct > 28 ? '#FFB020' : '#F23E5C',
+                          }}
+                        />
+                      </div>
+                    </div>
+                    {!isMe && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          manager.mp.voice.togglePeerMute(p.sessionId);
+                        }}
+                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[3px] border border-[#090D16] bg-[#1A2232] hover:bg-[#27334A] cursor-pointer"
+                        title={isMutedPeer ? `Unmute ${p.name}` : `Mute ${p.name}`}
+                        aria-label={isMutedPeer ? `Unmute ${p.name}` : `Mute ${p.name}`}
+                      >
+                        {isMutedPeer ? (
+                          <VolumeX className="h-3.5 w-3.5 text-[#F23E5C]" />
+                        ) : (
+                          <Volume2
+                            className={`h-3.5 w-3.5 ${
+                              isSpeaking ? 'text-[#2ED573]' : 'text-[#C4CCD9]'
+                            }`}
+                          />
+                        )}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
@@ -323,7 +419,39 @@ export function HUD({ manager, hud, save }: HudProps) {
         )}
       </div>
 
-      {/* BOTTOM ROW */}
+      {/* BOTTOM ROW (Spectator bar when eliminated in Tether Wars, else normal combat HUD) */}
+      {hud.spectating ? (
+        <div className="mx-auto pointer-events-auto">
+          <div className="plate-heavy flex items-center gap-3 px-4 py-2.5">
+            <button
+              type="button"
+              onClick={() => manager.cycleSpectateTarget(-1)}
+              className="btn-arcade btn-steel flex h-8 w-8 items-center justify-center"
+              title="Previous Player"
+              aria-label="Previous Player"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <div className="text-center min-w-[160px]">
+              <div className="font-mono-num text-[9px] font-extrabold uppercase tracking-widest text-[#F23E5C]">
+                ELIMINATED · SPECTATING
+              </div>
+              <div className="font-arcade text-lg font-black uppercase tracking-wider text-[#F4F1EA]">
+                {hud.spectatingName ?? 'ARENA'}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => manager.cycleSpectateTarget(1)}
+              className="btn-arcade btn-steel flex h-8 w-8 items-center justify-center"
+              title="Next Player"
+              aria-label="Next Player"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      ) : (
       <div className="flex items-end justify-between gap-1.5 sm:gap-3">
         {/* Bottom Left: Industrial Virtual Joystick (touch) + Single-Tile Scrollable Linkage Selector */}
         <div className="flex flex-col items-start gap-2.5">
@@ -578,6 +706,7 @@ export function HUD({ manager, hud, save }: HudProps) {
           </button>
         </div>
       </div>
+      )}
     </div>
   );
 }

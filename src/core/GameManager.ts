@@ -23,8 +23,12 @@ export class GameManager {
 
   constructor() {
     this.mp = new MultiplayerClient(this.sdk, {
-      onRoomState: (state) => this.bus.emit('lobby', state),
+      onRoomState: (state) => {
+        this.bus.emit('lobby', state);
+        if (!state) this.bus.emit('matchEnded', null);
+      },
       onMatchStarted: (data) => {
+        this.bus.emit('matchEnded', null);
         this.runWithGate(() => {
           this.world?.startMultiplayerMatch(
             data.mode,
@@ -36,7 +40,12 @@ export class GameManager {
         });
       },
       onMatchLobby: () => {
+        this.bus.emit('matchEnded', null);
         this.world?.returnToMenu();
+      },
+      onMatchEnded: (data) => {
+        this.world?.onMatchEnded(data);
+        this.bus.emit('matchEnded', data);
       },
       onPlayerSync: (p) => this.world?.onRemotePlayerSync(p),
       onTetherCreated: (t) => this.world?.onRemoteTetherCreated(t),
@@ -196,6 +205,16 @@ export class GameManager {
 
   public setTouchMove(nx: number, ny: number): void {
     this.world?.setTouchMove(nx, ny);
+  }
+
+  public cycleSpectateTarget(delta: number): void {
+    this.blurUi();
+    this.world?.cycleSpectateTarget(delta);
+  }
+
+  public setSpectateTarget(sessionId: string): void {
+    this.blurUi();
+    this.world?.setSpectateTarget(sessionId);
   }
 
   public spawnSandboxObject(kind: ObjectKind): void {

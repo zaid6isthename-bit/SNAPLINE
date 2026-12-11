@@ -308,6 +308,9 @@ export interface HudSnapshot {
   reviveAvailable: boolean;
   fps: number;
   statusToast: string | null;
+  spectating?: boolean;
+  spectatingTargetId?: string | null;
+  spectatingName?: string | null;
 }
 
 export interface RunResultSnapshot {

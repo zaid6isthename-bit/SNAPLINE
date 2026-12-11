@@ -13,6 +13,7 @@ export interface RemotePlayerState {
   ready: boolean;
   isHost: boolean;
   micEnabled?: boolean;
+  spectator?: boolean;
   x: number;
   y: number;
   z: number;
@@ -55,10 +56,29 @@ export interface WorldObjectSnapshot {
   vz: number;
 }
 
+export interface ScorecardEntry {
+  sessionId: string;
+  name: string;
+  skinId: string;
+  slot: number;
+  alive: boolean;
+  hp: number;
+  score: number;
+  eliminations: number;
+  isWinner: boolean;
+}
+
+export interface MatchEndedData {
+  mode: MultiplayerMode;
+  winnerId: string | null;
+  scorecard: ScorecardEntry[];
+}
+
 export interface MultiplayerCallbacks {
   onRoomState?: (state: RoomSnapshot | null) => void;
   onMatchStarted?: (data: { mode: MultiplayerMode; arenaId: ArenaId; seed: number; players: Record<string, RemotePlayerState> }) => void;
   onMatchLobby?: () => void;
+  onMatchEnded?: (data: MatchEndedData) => void;
   onPlayerSync?: (player: RemotePlayerState) => void;
   onTetherCreated?: (t: RemoteTetherEvent) => void;
   onTetherBroken?: (id: number) => void;
@@ -170,7 +190,14 @@ export class MultiplayerClient {
     room.onMessage('match:lobby', () => {
       this.callbacks.onMatchLobby?.();
     });
+    room.onMessage('match:ended', (data: MatchEndedData) => {
+      this.callbacks.onMatchEnded?.(data);
+    });
     room.onMessage('player:sync', (p: RemotePlayerState) => {
+      if (this.roomState && this.roomState.players[p.sessionId]) {
+        this.roomState.players[p.sessionId] = p;
+        this.callbacks.onRoomState?.({ ...this.roomState, players: { ...this.roomState.players } });
+      }
       this.callbacks.onPlayerSync?.(p);
     });
     room.onMessage('tether:created', (t: RemoteTetherEvent) => {

@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import type { GatePhase } from '@/core/EventBus';
 import { GameManager } from '@/core/GameManager';
 import type { HudSnapshot, InputStatus, RunResultSnapshot, SaveData } from '@/core/types';
-import type { RoomSnapshot } from '@/multiplayer/MultiplayerClient';
+import type { MatchEndedData, RoomSnapshot } from '@/multiplayer/MultiplayerClient';
 import { HUD } from '@/ui/HUD';
 import { LoadingGate } from '@/ui/LoadingGate';
 import { MainMenu } from '@/ui/MainMenu';
 import { enterFullscreenAndLockLandscape, MobileLandscapeGuard } from '@/ui/MobileLandscapeGuard';
 import { PauseMenu } from '@/ui/PauseMenu';
 import { ResultsUI } from '@/ui/ResultsUI';
+import { TetherWarsVictory } from '@/ui/TetherWarsVictory';
 
 const DEFAULT_INPUT: InputStatus = {
   device: 'mouse',
@@ -25,6 +26,7 @@ export function App() {
   const [save, setSave] = useState<SaveData | null>(null);
   const [input, setInput] = useState<InputStatus>(DEFAULT_INPUT);
   const [lobby, setLobby] = useState<RoomSnapshot | null>(null);
+  const [matchEnded, setMatchEnded] = useState<MatchEndedData | null>(null);
   const [gatePhase, setGatePhase] = useState<GatePhase>('idle');
   const [bootError, setBootError] = useState<string | null>(null);
 
@@ -40,6 +42,7 @@ export function App() {
     const unsubInput = gm.bus.on('input', setInput);
     const unsubGate = gm.bus.on('gate', setGatePhase);
     const unsubLobby = gm.bus.on('lobby', setLobby);
+    const unsubMatchEnded = gm.bus.on('matchEnded', setMatchEnded);
 
     setSave(gm.save.getData());
     setManager(gm);
@@ -71,6 +74,7 @@ export function App() {
       unsubInput();
       unsubGate();
       unsubLobby();
+      unsubMatchEnded();
       gm.destroy();
       setManager(null);
     };
@@ -104,9 +108,10 @@ export function App() {
       {manager && save && phase === 'menu' && (
         <MainMenu manager={manager} save={save} input={input} lobby={lobby} />
       )}
-      {manager && save && hud && phase === 'playing' && (
-        <HUD manager={manager} hud={hud} save={save} />
+      {manager && save && hud && phase === 'playing' && !matchEnded && (
+        <HUD manager={manager} hud={hud} save={save} lobby={lobby} />
       )}
+      {manager && matchEnded && <TetherWarsVictory manager={manager} data={matchEnded} />}
       {manager && save && phase === 'paused' && (
         <PauseMenu manager={manager} save={save} input={input} />
       )}

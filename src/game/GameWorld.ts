@@ -4,6 +4,7 @@ import { PUZZLES } from '@/config/puzzles';
 import type { EventBus } from '@/core/EventBus';
 import type { GameState } from '@/core/GameState';
 import type {
+  MatchEndedData,
   MultiplayerClient,
   MultiplayerMode,
   RemotePlayerState,
@@ -113,6 +114,11 @@ export class GameWorld {
   private mpTetherNetToLocal = new Map<number, number>();
   private mpSyncAccum = 0;
   private mpWorldAccum = 0;
+  private isSpectating = false;
+  private spectateTargetId: string | null = null;
+  private mpVictoryWinnerId: string | null = null;
+  private mpVictoryTimer = 0;
+  private mpVictoryFxAccum = 0;
 
   // Input & targeting state
   private readonly keysDown = new Set<string>();
@@ -648,6 +654,11 @@ export class GameWorld {
     this.mpClient = mp;
     this.mpMode = mpMode;
     this.mpSessionId = mySessionId;
+    this.isSpectating = false;
+    this.spectateTargetId = null;
+    this.mpVictoryWinnerId = null;
+    this.mpVictoryTimer = 0;
+    this.mpVictoryFxAccum = 0;
     this.mode = mpMode === 'COOP_CHAOS' ? 'survival' : 'sandbox';
     this.activePuzzle = null;
 
@@ -690,7 +701,7 @@ export class GameWorld {
     this.netKeyToEntity.set(localPlayer.netKey, localPlayer);
 
     for (const p of Object.values(players)) {
-      if (p.sessionId === mySessionId) continue;
+      if (p.sessionId === mySessionId || p.spectator || !p.alive) continue;
       const remote = this.entities.createRemotePlayer(
         p.x,
         p.z,
@@ -702,6 +713,10 @@ export class GameWorld {
       this.remotePlayers.set(p.sessionId, remote);
       this.netKeyToEntity.set(remote.netKey!, remote);
       this.remoteTargets.set(p.sessionId, { x: p.x, y: p.y, z: p.z, facingAngle: p.facingAngle });
+    }
+
+    if (me?.spectator || me?.alive === false) {
+      this.enterSpectatorMode();
     }
 
     if (mpMode === 'COOP_CHAOS') {
@@ -730,7 +745,87 @@ export class GameWorld {
       ent.hp = p.hp;
       ent.vx = p.vx;
       ent.vz = p.vz;
+      if (!p.alive && !ent.destroyed) {
+        ent.hp = 0;
+        ent.destroyed = true;
+        this.view.effects.burst(ent.x, ent.y + 0.5, ent.z, 0xff4d6d, 16, 8, 'spark', 0.65);
+        this.entities.destroyEntity(ent);
+        this.remotePlayers.delete(p.sessionId);
+        if (this.isSpectating && this.spectateTargetId === p.sessionId) {
+          this.cycleSpectateTarget(1);
+        }
+      }
     }
+  }
+
+  private enterSpectatorMode(): void {
+    this.isSpectating = true;
+    const player = this.entities.player;
+    if (player && !player.destroyed) {
+      player.hp = 0;
+      player.destroyed = true;
+      this.view.effects.burst(player.x, player.y + 0.5, player.z, 0xff4d6d, 16, 8, 'spark', 0.65);
+      this.entities.destroyEntity(player);
+    }
+    this.selectedSourceId = null;
+    this.dragStartEntityId = null;
+    this.mpClient?.sendPlayerState({
+      x: player?.x ?? 0,
+      y: player?.y ?? 0,
+      z: player?.z ?? 0,
+      vx: 0,
+      vz: 0,
+      facingAngle: 0,
+      hp: 0,
+      alive: false,
+      score: this.score.score,
+    });
+    this.cycleSpectateTarget(1);
+    this.showToast('ELIMINATED · SPECTATING', 2.4);
+    this.emitHud();
+  }
+
+  public cycleSpectateTarget(delta: number): void {
+    const aliveIds = Array.from(this.remotePlayers.entries())
+      .filter(([, ent]) => !ent.destroyed && ent.hp > 0)
+      .map(([id]) => id);
+    if (aliveIds.length === 0) {
+      this.spectateTargetId = null;
+      this.emitHud();
+      return;
+    }
+    const idx = this.spectateTargetId ? aliveIds.indexOf(this.spectateTargetId) : -1;
+    const nextIdx =
+      idx === -1 ? 0 : (idx + (delta >= 0 ? 1 : -1) + aliveIds.length) % aliveIds.length;
+    this.spectateTargetId = aliveIds[nextIdx];
+    this.emitHud();
+  }
+
+  public setSpectateTarget(sessionId: string): void {
+    const ent = this.remotePlayers.get(sessionId);
+    if (!ent || ent.destroyed) return;
+    this.spectateTargetId = sessionId;
+    this.emitHud();
+  }
+
+  public onMatchEnded(data: MatchEndedData): void {
+    this.mpVictoryWinnerId = data.winnerId;
+    this.mpVictoryTimer = 0;
+    this.mpVictoryFxAccum = 0;
+    this.isSpectating = false;
+    this.selectedSourceId = null;
+    this.dragStartEntityId = null;
+    this.deps.audio.playWaveClear();
+    this.deps.sdk.happytime();
+    this.emitHud();
+  }
+
+  private handleLocalPlayerDefeated(): void {
+    if (this.mpClient && this.mpMode === 'TETHER_WARS') {
+      if (!this.isSpectating) this.enterSpectatorMode();
+      return;
+    }
+    this.finishRun(false);
   }
 
   public onRemoteTetherCreated(t: RemoteTetherEvent): void {
@@ -796,7 +891,7 @@ export class GameWorld {
     if (this.mpSyncAccum >= 0.05) {
       this.mpSyncAccum = 0;
       const p = this.entities.player;
-      if (p) {
+      if (p && !p.destroyed && !this.isSpectating) {
         this.mpClient.sendPlayerState({
           x: p.x,
           y: p.y,
@@ -1659,7 +1754,44 @@ export class GameWorld {
     let tx = 0;
     let ty = 0;
     let tz = 0;
-    if (player && !player.destroyed && this.phase !== 'menu') {
+    if (this.mpVictoryWinnerId) {
+      const winnerEnt =
+        this.mpVictoryWinnerId === this.mpSessionId
+          ? player
+          : this.remotePlayers.get(this.mpVictoryWinnerId);
+      if (winnerEnt && !winnerEnt.destroyed) {
+        this.mpVictoryTimer += realDt;
+        this.mpVictoryFxAccum += realDt;
+        // Victory dance animation on winner's 3D avatar
+        const hop = Math.abs(Math.sin(this.mpVictoryTimer * 6.5));
+        winnerEnt.y = winnerEnt.restY + hop * 1.15;
+        winnerEnt.facingAngle = (winnerEnt.facingAngle ?? 0) + realDt * 4.2;
+        winnerEnt.squash = Math.sin(this.mpVictoryTimer * 13) * 0.16;
+        if (this.mpVictoryFxAccum >= 0.35) {
+          this.mpVictoryFxAccum = 0;
+          this.view.effects.burst(
+            winnerEnt.x,
+            winnerEnt.y + 1.4,
+            winnerEnt.z,
+            Math.random() > 0.5 ? 0xffb020 : 0x18e6ff,
+            10,
+            6.5,
+            'glow',
+            0.9
+          );
+        }
+        tx = winnerEnt.x;
+        ty = winnerEnt.y + 0.6;
+        tz = winnerEnt.z;
+      }
+    } else if (this.isSpectating && this.spectateTargetId) {
+      const target = this.remotePlayers.get(this.spectateTargetId);
+      if (target && !target.destroyed) {
+        tx = target.x;
+        ty = target.y;
+        tz = target.z;
+      }
+    } else if (player && !player.destroyed && this.phase !== 'menu') {
       tx = player.x;
       ty = player.y;
       tz = player.z;
@@ -2244,7 +2376,7 @@ export class GameWorld {
     this.deps.audio.playPlayerHit();
     this.gamepad.rumble(185, 0.6, 0.78);
 
-    if (player.hp <= 0) this.finishRun(false);
+    if (player.hp <= 0) this.handleLocalPlayerDefeated();
     this.emitHud();
   }
 
@@ -2521,7 +2653,7 @@ export class GameWorld {
             e.hitFlash = 0.9;
             this.deps.audio.playPlayerHit();
             this.view.effects.callout(e.x, e.y + 2.6, e.z, `-${selfDmg}`, '#FF4D6D', 0.95);
-            if (e.hp <= 0) this.finishRun(false);
+            if (e.hp <= 0) this.handleLocalPlayerDefeated();
           }
         }
       }
@@ -2559,7 +2691,7 @@ export class GameWorld {
   }
 
   private updateModeProgression(realDt: number): void {
-    if (this.mode === 'survival' || this.mode === 'sandbox') {
+    if ((this.mode === 'survival' || this.mode === 'sandbox') && (!this.mpClient || this.mpMode === 'COOP_CHAOS')) {
       if (this.entities.getEnemyCount() > 0) return;
       if (this.waveIntermission <= 0) {
         const waveBonus = this.score.addWaveBonus(this.waves.currentWave);
@@ -2776,6 +2908,7 @@ export class GameWorld {
 
   private emitHud(): void {
     const s = this.getState();
+    const specEnt = this.spectateTargetId ? this.remotePlayers.get(this.spectateTargetId) : undefined;
     this.deps.bus.emit('hud', {
       ...s,
       wave: this.waves.currentWave,
@@ -2792,6 +2925,9 @@ export class GameWorld {
       reviveAvailable: !this.reviveUsed,
       fps: this.fps,
       statusToast: this.toastText,
+      spectating: this.isSpectating,
+      spectatingTargetId: this.spectateTargetId,
+      spectatingName: specEnt?.remoteName ?? null,
     });
   }
 
