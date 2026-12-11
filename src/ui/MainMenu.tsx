@@ -4,9 +4,11 @@ import {
   Check,
   Flame,
   Lock,
+  Map as MapIcon,
   Play,
   Puzzle,
   Trophy,
+  Users,
   Volume2,
   VolumeX,
   Wrench,
@@ -17,18 +19,40 @@ import { PLAYER_SKINS } from '@/config/constants';
 import { PUZZLES } from '@/config/puzzles';
 import type { GameManager } from '@/core/GameManager';
 import type { ArenaId, GameMode, InputStatus, PadNavAction, SaveData } from '@/core/types';
+import type { RoomSnapshot } from '@/multiplayer/MultiplayerClient';
 import { TETHER_ORDER, TETHER_TYPES } from '@/tether/TetherTypes';
 import { ArcadeSlider, ArcadeToggle } from '@/ui/ArcadeControls';
 import { IconGamepad, IconGear, IconSpool, SnaplineLogo, TetherIcon } from '@/ui/GameIcons';
 import { KeyCap, PadGlyph } from '@/ui/InputGlyph';
+import { MultiplayerLobby } from '@/ui/MultiplayerLobby';
+import previewConstruction from '@/assets/arenas/construction.jpg';
+import previewKineticSpire from '@/assets/arenas/kinetic_spire.jpg';
+import previewMagnetBallPit from '@/assets/arenas/magnet_ball_pit.jpg';
+import previewNeonLab from '@/assets/arenas/neon_lab.jpg';
+import previewPendulumPromenade from '@/assets/arenas/pendulum_promenade.jpg';
+import previewPressureCooker from '@/assets/arenas/pressure_cooker.jpg';
+import previewScrapyard from '@/assets/arenas/scrapyard.jpg';
+import previewShatterBridge from '@/assets/arenas/shatter_bridge_archipelago.jpg';
+
+const ARENA_PREVIEWS: Record<ArenaId, string> = {
+  scrapyard: previewScrapyard,
+  neon_lab: previewNeonLab,
+  construction: previewConstruction,
+  kinetic_spire: previewKineticSpire,
+  magnet_ball_pit: previewMagnetBallPit,
+  shatter_bridge_archipelago: previewShatterBridge,
+  pressure_cooker: previewPressureCooker,
+  pendulum_promenade: previewPendulumPromenade,
+};
 
 interface MainMenuProps {
   manager: GameManager;
   save: SaveData;
   input: InputStatus;
+  lobby: RoomSnapshot | null;
 }
 
-type DrawerType = null | 'collection' | 'settings' | 'howto';
+type DrawerType = null | 'collection' | 'settings' | 'howto' | 'maps' | 'multiplayer' | 'playmode';
 type MenuRow = 'play' | 'mode' | 'actions' | 'stage';
 
 const MODES: GameMode[] = ['survival', 'puzzle', 'sandbox'];
@@ -60,8 +84,9 @@ function StatPips({ label, value, color }: { label: string; value: number; color
   );
 }
 
-export function MainMenu({ manager, save, input }: MainMenuProps) {
+export function MainMenu({ manager, save, input, lobby }: MainMenuProps) {
   const [mode, setMode] = useState<GameMode>('survival');
+  const [playScope, setPlayScope] = useState<'solo' | 'multiplayer'>('solo');
   const [puzzleIdx, setPuzzleIdx] = useState(0);
   const [drawer, setDrawer] = useState<DrawerType>(null);
   const [controlsTab, setControlsTab] = useState<'pad' | 'kbm'>(
@@ -137,6 +162,25 @@ export function MainMenu({ manager, save, input }: MainMenuProps) {
   useEffect(() => {
     const handleNav = (act: PadNavAction) => {
       const s = stateRef.current;
+
+      // Inside Maps drawer
+      if (s.drawer === 'maps') {
+        if (act === 'cancel' || act === 'x' || act === 'y') {
+          setDrawer(null);
+          return;
+        }
+        const idx = ARENA_ORDER.indexOf(s.selectedArena);
+        if (act === 'right' || act === 'down') {
+          const next = ARENA_ORDER[(idx + 1) % ARENA_ORDER.length];
+          manager.previewArena(next);
+        } else if (act === 'left' || act === 'up') {
+          const prev = ARENA_ORDER[(idx - 1 + ARENA_ORDER.length) % ARENA_ORDER.length];
+          manager.previewArena(prev);
+        } else if (act === 'confirm') {
+          setDrawer(null);
+        }
+        return;
+      }
 
       // Inside How to Play drawer
       if (s.drawer === 'howto') {
@@ -277,8 +321,14 @@ export function MainMenu({ manager, save, input }: MainMenuProps) {
       }
 
       if (act === 'confirm') {
-        if (s.focusRow === 'play' || s.focusRow === 'stage') {
+        if (s.focusRow === 'play') {
           manager.startGame(s.mode, s.selectedArena, s.puzzleIdx);
+        } else if (s.focusRow === 'stage') {
+          if (s.mode === 'puzzle') {
+            manager.startGame(s.mode, s.selectedArena, s.puzzleIdx);
+          } else {
+            setDrawer('maps');
+          }
         } else if (s.focusRow === 'mode') {
           const idx = MODES.indexOf(s.mode);
           setMode(MODES[(idx + 1) % MODES.length]);
@@ -303,6 +353,10 @@ export function MainMenu({ manager, save, input }: MainMenuProps) {
   }, [manager]);
 
   const handlePlay = () => {
+    if (playScope === 'multiplayer') {
+      setDrawer('multiplayer');
+      return;
+    }
     manager.startGame(mode, selectedArena, puzzleIdx);
   };
 
@@ -499,17 +553,42 @@ export function MainMenu({ manager, save, input }: MainMenuProps) {
           </button>
         </div>
 
-        {/* How to Play Button */}
-        <button
-          type="button"
-          onClick={() => setDrawer('howto')}
-          className={`pointer-events-auto btn-arcade btn-steel mt-2 flex w-full max-w-[320px] items-center justify-center gap-2 px-3 py-1.5 text-sm sm:text-base font-extrabold ${
-            isPad && !drawer && focusRow === 'actions' && actionCol === 2 ? 'pad-focus' : ''
-          }`}
-        >
-          <BookOpen className="h-4 w-4 text-[#18E6FF]" />
-          <span>How to Play</span>
-        </button>
+        {/* How to Play & Mode (Solo / Multiplayer) Buttons */}
+        <div className="pointer-events-auto mt-2 grid w-full max-w-[320px] grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={() => setDrawer('howto')}
+            className={`btn-arcade btn-steel flex items-center justify-center gap-2 px-3 py-1.5 text-sm sm:text-base font-extrabold ${
+              isPad && !drawer && focusRow === 'actions' && actionCol === 2 ? 'pad-focus' : ''
+            }`}
+          >
+            <BookOpen className="h-4 w-4 text-[#18E6FF]" />
+            <span>How to Play</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setDrawer('playmode');
+              manager.playUiTick();
+            }}
+            className={`btn-arcade flex items-center justify-center gap-2 px-3 py-1.5 text-sm sm:text-base font-extrabold ${
+              playScope === 'multiplayer' ? 'btn-cyan' : 'btn-steel'
+            }`}
+          >
+            <Users className="h-4 w-4 shrink-0" />
+            <span>Mode</span>
+            <span
+              className={`rounded-[2px] border border-[#090D16] px-1.5 py-0.5 font-mono-num text-[9px] font-extrabold leading-none ${
+                playScope === 'multiplayer'
+                  ? 'bg-[#090D16] text-[#18E6FF]'
+                  : 'bg-[#FFB020] text-[#090D16]'
+              }`}
+            >
+              {playScope === 'multiplayer' ? 'MULTI' : 'SOLO'}
+            </span>
+          </button>
+        </div>
       </div>
 
       {/* BOTTOM BAR: Stenciled Arena Bay Plates / Trial Job Cards + Console Legend */}
@@ -550,43 +629,31 @@ export function MainMenu({ manager, save, input }: MainMenuProps) {
           </div>
         ) : (
           <div
-            className={`pointer-events-auto flex flex-wrap items-center justify-center sm:justify-start gap-2 ${
+            className={`pointer-events-auto flex items-center justify-center sm:justify-start ${
               isPad && !drawer && focusRow === 'stage' ? 'pad-focus rounded-[5px] p-0.5' : ''
             }`}
           >
-            {ARENA_ORDER.map((id) => {
-              const a = ARENAS[id];
-              const active = selectedArena === id;
-              const mastery = save.arenaMastery[id];
+            {(() => {
+              const curArena = ARENAS[selectedArena] ?? ARENAS[ARENA_ORDER[0]];
               return (
                 <button
-                  key={id}
                   type="button"
-                  onClick={() => handleArenaPick(id)}
-                  className={`btn-arcade flex flex-col overflow-hidden text-left ${
-                    active ? 'btn-steel-active -translate-y-0.5' : 'btn-steel opacity-90 hover:opacity-100'
-                  }`}
+                  onClick={() => {
+                    setDrawer('maps');
+                    manager.playUiTick();
+                  }}
+                  className="btn-arcade btn-steel-active flex items-center gap-2.5 overflow-hidden px-3.5 py-2 text-left"
                 >
-                  <span
-                    className="h-1.5 w-full border-b border-[#090D16]"
-                    style={{ backgroundColor: active ? a.accent : '#394866' }}
-                  />
-                  <span className="flex items-center gap-2 px-3 py-1.5">
-                    <span className="font-mono-num text-xs font-extrabold text-[#FFB020]">
-                      {a.number}
-                    </span>
-                    <span className="font-arcade text-base font-black uppercase tracking-wider text-[#F4F1EA]">
-                      {a.name}
-                    </span>
-                    {mastery && mastery.bestWave > 0 && (
-                      <span className="hidden md:inline rounded-[2px] border border-[#090D16] bg-[#FFB020] px-1 py-0.5 font-mono-num text-[9px] font-extrabold leading-none text-[#090D16]">
-                        W{mastery.bestWave}
-                      </span>
-                    )}
+                  <MapIcon className="h-4 w-4 shrink-0 text-[#FFB020]" />
+                  <span className="font-arcade text-base font-black uppercase tracking-wider text-[#F4F1EA]">
+                    Maps
+                  </span>
+                  <span className="rounded-[2px] border border-[#090D16] bg-[#0F1520] px-2 py-0.5 font-mono-num text-[11px] font-extrabold text-[#18E6FF]">
+                    {curArena.number} · {curArena.name}
                   </span>
                 </button>
               );
-            })}
+            })()}
           </div>
         )}
 
@@ -605,6 +672,187 @@ export function MainMenu({ manager, save, input }: MainMenuProps) {
           </div>
         )}
       </div>
+
+      {/* PLAY MODE DIALOG (SOLO vs MULTIPLAYER) */}
+      {drawer === 'playmode' && (
+        <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-[#060911]/78 p-3 sm:p-5">
+          <div className="plate-heavy flex w-full max-w-md flex-col overflow-hidden">
+            <div className="hazard-stripe h-2.5 w-full border-b-2 border-[#090D16]" />
+            <div className="flex items-center justify-between border-b-2 border-[#090D16] bg-[#161E2C] px-5 py-3">
+              <div className="flex items-center gap-2.5">
+                <Users className="h-6 w-6 text-[#FFB020]" />
+                <h2 className="font-arcade text-2xl font-black italic uppercase tracking-wider text-[#F4F1EA]">
+                  Play Mode
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDrawer(null)}
+                className="btn-arcade btn-steel flex h-9 w-9 items-center justify-center"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 space-y-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setPlayScope('solo');
+                  manager.playUiTick();
+                  setDrawer(null);
+                }}
+                className={`w-full rounded-[5px] border-2 p-3.5 text-left transition cursor-pointer ${
+                  playScope === 'solo'
+                    ? 'border-[#FFB020] bg-[#1E2A3E] shadow-[0_4px_0_#090D16]'
+                    : 'border-[#090D16] bg-[#121926] hover:bg-[#192233]'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-arcade text-xl font-black uppercase tracking-wider text-[#F4F1EA]">
+                    Solo
+                  </span>
+                  {playScope === 'solo' && (
+                    <span className="rounded-[2px] border border-[#090D16] bg-[#FFB020] px-2 py-0.5 font-mono-num text-[10px] font-extrabold text-[#090D16]">
+                      ACTIVE
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1 text-xs text-[#9AA6BA]">
+                  Play Survival waves, Puzzle Trials, or Sandbox Lab on your own.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setPlayScope('multiplayer');
+                  manager.playUiTick();
+                  setDrawer('multiplayer');
+                }}
+                className={`w-full rounded-[5px] border-2 p-3.5 text-left transition cursor-pointer ${
+                  playScope === 'multiplayer'
+                    ? 'border-[#18E6FF] bg-[#1E2A3E] shadow-[0_4px_0_#090D16]'
+                    : 'border-[#090D16] bg-[#121926] hover:bg-[#192233]'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-arcade text-xl font-black uppercase tracking-wider text-[#F4F1EA]">
+                    Multiplayer
+                  </span>
+                  <span className="rounded-[2px] border border-[#090D16] bg-[#18E6FF] px-2 py-0.5 font-mono-num text-[10px] font-extrabold text-[#090D16]">
+                    2–4 PLAYERS
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-[#9AA6BA]">
+                  Create or join a room with friends for Chaos Co-op or Tether Wars.
+                </p>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MULTIPLAYER LOBBY MODAL */}
+      {(drawer === 'multiplayer' || lobby !== null) && (
+        <MultiplayerLobby
+          manager={manager}
+          save={save}
+          lobby={lobby}
+          onClose={() => setDrawer(null)}
+        />
+      )}
+
+      {/* MAPS DIALOGUE MODAL */}
+      {drawer === 'maps' && (
+        <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-[#060911]/78 p-3 sm:p-5">
+          <div className="plate-heavy flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden">
+            <div className="hazard-stripe h-2.5 w-full border-b-2 border-[#090D16]" />
+            <div className="flex items-center justify-between border-b-2 border-[#090D16] bg-[#161E2C] px-5 py-3">
+              <div className="flex items-center gap-2.5">
+                <MapIcon className="h-6 w-6 text-[#FFB020]" />
+                <h2 className="font-arcade text-2xl sm:text-3xl font-black italic uppercase tracking-wider text-[#F4F1EA]">
+                  Select Map
+                </h2>
+                <span className="rounded-[2px] border border-[#090D16] bg-[#0B101A] px-2 py-0.5 font-mono-num text-xs font-extrabold text-[#18E6FF]">
+                  {ARENA_ORDER.length} ARENAS
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDrawer(null)}
+                className="btn-arcade btn-steel flex h-9 w-9 items-center justify-center"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="overflow-y-auto p-4 sm:p-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {ARENA_ORDER.map((id) => {
+                  const a = ARENAS[id];
+                  const active = selectedArena === id;
+                  const mastery = save.arenaMastery[id];
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      data-pad-active={active ? 'true' : undefined}
+                      onClick={() => {
+                        handleArenaPick(id);
+                        setDrawer(null);
+                      }}
+                      className={`group flex flex-col overflow-hidden rounded-[5px] border-[2.5px] text-left transition cursor-pointer ${
+                        active
+                          ? 'border-[#18E6FF] bg-[#1E2A3E] shadow-[0_0_0_2px_rgba(24,230,255,0.35),0_4px_0_#090D16]'
+                          : 'border-[#090D16] bg-[#121926] hover:border-[#4A5D7E] hover:bg-[#192233] shadow-[0_4px_0_#090D16]'
+                      }`}
+                    >
+                      <div className="relative aspect-video w-full overflow-hidden border-b-2 border-[#090D16] bg-[#090D16]">
+                        <img
+                          src={ARENA_PREVIEWS[id]}
+                          alt={a.name}
+                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                          draggable={false}
+                        />
+                        <span
+                          className="absolute top-0 left-0 right-0 h-1"
+                          style={{ backgroundColor: a.accent }}
+                        />
+                        <span className="absolute top-2 left-2 rounded-[2px] border border-[#090D16] bg-[#0B101A]/90 px-1.5 py-0.5 font-mono-num text-[11px] font-extrabold text-[#FFB020]">
+                          {a.number}
+                        </span>
+                        <div className="absolute top-2 right-2 flex items-center gap-1.5">
+                          {mastery && mastery.bestWave > 0 && (
+                            <span className="rounded-[2px] border border-[#090D16] bg-[#FFB020] px-1.5 py-0.5 font-mono-num text-[10px] font-extrabold text-[#090D16]">
+                              BEST W{mastery.bestWave}
+                            </span>
+                          )}
+                          {active && (
+                            <span className="inline-flex items-center gap-1 rounded-[2px] border border-[#090D16] bg-[#18E6FF] px-1.5 py-0.5 font-mono-num text-[10px] font-extrabold text-[#090D16]">
+                              <Check className="h-3 w-3" strokeWidth={3} /> ACTIVE
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="p-2.5 sm:p-3">
+                        <div className="font-arcade text-lg font-black uppercase tracking-wider text-[#F4F1EA]">
+                          {a.name}
+                        </div>
+                        <div className="mt-0.5 truncate text-xs text-[#9AA6BA]">
+                          {a.subtitle}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* HOW TO PLAY MODAL */}
       {drawer === 'howto' && (

@@ -1,0 +1,249 @@
+import { Client, type Room } from '@colyseus/sdk';
+import type { ArenaId } from '@/core/types';
+import type { CrazyGamesAdapter } from '@/platform/CrazyGamesAdapter';
+
+export type MultiplayerMode = 'COOP_CHAOS' | 'TETHER_WARS';
+
+export interface RemotePlayerState {
+  sessionId: string;
+  name: string;
+  skinId: string;
+  slot: number;
+  ready: boolean;
+  isHost: boolean;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vz: number;
+  facingAngle: number;
+  hp: number;
+  alive: boolean;
+  score: number;
+  eliminations: number;
+}
+
+export interface RoomSnapshot {
+  roomId: string;
+  roomCode: string;
+  mode: MultiplayerMode;
+  arenaId: ArenaId;
+  status: 'lobby' | 'playing' | 'results';
+  hostId: string;
+  maxPlayers: number;
+  players: Record<string, RemotePlayerState>;
+}
+
+export interface RemoteTetherEvent {
+  id: number;
+  ownerId: string;
+  sourceKey: string;
+  targetKey: string;
+  typeId: string;
+  restLength: number;
+}
+
+export interface WorldObjectSnapshot {
+  key: string;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+}
+
+export interface MultiplayerCallbacks {
+  onRoomState?: (state: RoomSnapshot | null) => void;
+  onMatchStarted?: (data: { mode: MultiplayerMode; arenaId: ArenaId; seed: number; players: Record<string, RemotePlayerState> }) => void;
+  onMatchLobby?: () => void;
+  onPlayerSync?: (player: RemotePlayerState) => void;
+  onTetherCreated?: (t: RemoteTetherEvent) => void;
+  onTetherBroken?: (id: number) => void;
+  onWorldSnapshot?: (objects: WorldObjectSnapshot[]) => void;
+  onFxEvent?: (ev: Record<string, unknown>) => void;
+  onError?: (msg: string) => void;
+}
+
+function getServerEndpoints(): { ws: string; http: string } {
+  const customWs = (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_COLYSEUS_URL;
+  if (customWs) {
+    const http = customWs.replace(/^ws(s?):\/\//, 'http$1://');
+    return { ws: customWs, http };
+  }
+  const host = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
+  const proto = typeof window !== 'undefined' && window.location.protocol === 'https:' ? 'wss' : 'ws';
+  const httpProto = proto === 'wss' ? 'https' : 'http';
+  const targetHost = host === 'localhost' || host === '127.0.0.1' ? 'localhost:2567' : `${host}:2567`;
+  return { ws: `${proto}://${targetHost}`, http: `${httpProto}://${targetHost}` };
+}
+
+export class MultiplayerClient {
+  private readonly sdk: CrazyGamesAdapter;
+  private readonly callbacks: MultiplayerCallbacks;
+  private room: Room | null = null;
+  private roomState: RoomSnapshot | null = null;
+
+  constructor(sdk: CrazyGamesAdapter, callbacks: MultiplayerCallbacks) {
+    this.sdk = sdk;
+    this.callbacks = callbacks;
+  }
+
+  public isConnected(): boolean {
+    return this.room !== null;
+  }
+
+  public getSessionId(): string {
+    return this.room?.sessionId ?? '';
+  }
+
+  public getRoomState(): RoomSnapshot | null {
+    return this.roomState;
+  }
+
+  public isHost(): boolean {
+    return !!this.room && !!this.roomState && this.room.sessionId === this.roomState.hostId;
+  }
+
+  public async createRoom(mode: MultiplayerMode, arenaId: ArenaId, name: string, skinId: string): Promise<RoomSnapshot> {
+    await this.leaveRoom();
+    const { ws } = getServerEndpoints();
+    const client = new Client(ws);
+    const room = await client.create('physics', { mode, arenaId, name, skinId });
+    this.attachRoom(room);
+    return this.roomState!;
+  }
+
+  public async quickMatch(mode: MultiplayerMode, arenaId: ArenaId, name: string, skinId: string): Promise<RoomSnapshot> {
+    await this.leaveRoom();
+    const { ws } = getServerEndpoints();
+    const client = new Client(ws);
+    const room = await client.joinOrCreate('physics', { mode, arenaId, name, skinId });
+    this.attachRoom(room);
+    return this.roomState!;
+  }
+
+  public async joinByCode(code: string, name: string, skinId: string): Promise<RoomSnapshot> {
+    await this.leaveRoom();
+    const clean = code.trim().toUpperCase().replace(/^SNAP-/, '').replace(/[^A-Z0-9]/g, '');
+    if (!clean) throw new Error('Enter a valid 6-character room code');
+    const { ws, http } = getServerEndpoints();
+    const res = await fetch(`${http}/api/room/${encodeURIComponent(clean)}`);
+    if (!res.ok) throw new Error('Room not found or expired');
+    const { roomId } = (await res.json()) as { roomId: string };
+    const client = new Client(ws);
+    const room = await client.joinById(roomId, { name, skinId });
+    this.attachRoom(room);
+    return this.roomState!;
+  }
+
+  public async joinByRoomId(roomId: string, name: string, skinId: string): Promise<RoomSnapshot> {
+    await this.leaveRoom();
+    const { ws } = getServerEndpoints();
+    const client = new Client(ws);
+    const room = await client.joinById(roomId, { name, skinId });
+    this.attachRoom(room);
+    return this.roomState!;
+  }
+
+  private attachRoom(room: Room): void {
+    this.room = room;
+    room.onMessage('room:state', (state: RoomSnapshot) => {
+      this.roomState = state;
+      const count = Object.keys(state.players).length;
+      this.sdk.updateRoom(state.roomId, state.status === 'lobby' && count < state.maxPlayers, state.roomCode);
+      this.callbacks.onRoomState?.(state);
+    });
+    room.onMessage('match:started', (data) => {
+      this.callbacks.onMatchStarted?.(data);
+    });
+    room.onMessage('match:lobby', () => {
+      this.callbacks.onMatchLobby?.();
+    });
+    room.onMessage('player:sync', (p: RemotePlayerState) => {
+      this.callbacks.onPlayerSync?.(p);
+    });
+    room.onMessage('tether:created', (t: RemoteTetherEvent) => {
+      this.callbacks.onTetherCreated?.(t);
+    });
+    room.onMessage('tether:broken', (d: { id: number }) => {
+      this.callbacks.onTetherBroken?.(d.id);
+    });
+    room.onMessage('world:snapshot', (objs: WorldObjectSnapshot[]) => {
+      this.callbacks.onWorldSnapshot?.(objs);
+    });
+    room.onMessage('fx:event', (ev: Record<string, unknown>) => {
+      this.callbacks.onFxEvent?.(ev);
+    });
+    room.onLeave(() => {
+      this.room = null;
+      this.roomState = null;
+      this.sdk.leftRoom();
+      this.callbacks.onRoomState?.(null);
+    });
+    room.onError((_code, message) => {
+      this.callbacks.onError?.(message || 'Connection error');
+    });
+    room.send('room:sync');
+  }
+
+  public setConfig(mode: MultiplayerMode, arenaId: ArenaId): void {
+    this.room?.send('lobby:config', { mode, arenaId });
+  }
+
+  public setReady(ready: boolean): void {
+    this.room?.send('player:ready', { ready });
+  }
+
+  public startMatch(): void {
+    this.room?.send('match:start');
+  }
+
+  public rematch(): void {
+    this.room?.send('match:rematch');
+  }
+
+  public sendPlayerState(data: {
+    x: number;
+    y: number;
+    z: number;
+    vx: number;
+    vz: number;
+    facingAngle: number;
+    hp: number;
+    alive: boolean;
+    score: number;
+  }): void {
+    this.room?.send('player:state', data);
+  }
+
+  public requestTether(sourceKey: string, targetKey: string, typeId: string, restLength: number): void {
+    this.room?.send('tether:request', { sourceKey, targetKey, typeId, restLength });
+  }
+
+  public removeTether(id: number): void {
+    this.room?.send('tether:remove', { id });
+  }
+
+  public sendWorldSnapshot(objects: WorldObjectSnapshot[]): void {
+    this.room?.send('world:snapshot', objects);
+  }
+
+  public sendFxEvent(ev: Record<string, unknown>): void {
+    this.room?.send('fx:event', ev);
+  }
+
+  public async leaveRoom(): Promise<void> {
+    if (!this.room) return;
+    const r = this.room;
+    this.room = null;
+    this.roomState = null;
+    this.sdk.leftRoom();
+    try {
+      await r.leave(true);
+    } catch {
+      // Ignore
+    }
+    this.callbacks.onRoomState?.(null);
+  }
+}

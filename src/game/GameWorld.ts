@@ -1,7 +1,15 @@
-import { ARENAS } from '@/config/arenas';
+import { ARENA_ORDER, ARENAS } from '@/config/arenas';
 import { COMBO, PHYSICS, PLAYER } from '@/config/constants';
 import { PUZZLES } from '@/config/puzzles';
 import type { EventBus } from '@/core/EventBus';
+import type { GameState } from '@/core/GameState';
+import type {
+  MultiplayerClient,
+  MultiplayerMode,
+  RemotePlayerState,
+  RemoteTetherEvent,
+  WorldObjectSnapshot,
+} from '@/multiplayer/MultiplayerClient';
 import type {
   ArenaConfig,
   ArenaDevice,
@@ -9,7 +17,6 @@ import type {
   EnemyKind,
   Entity,
   GameMode,
-  HudSnapshot,
   InputDevice,
   InputStatus,
   ObjectKind,
@@ -17,6 +24,7 @@ import type {
   RunResultSnapshot,
   ScreenPhase,
   TetherTypeId,
+  PuzzleObjectiveState
 } from '@/core/types';
 import { triggerEnemyStagger, updateEnemyAI } from '@/entities/EnemyStateMachine';
 import { EntityManager } from '@/entities/EntityManager';
@@ -69,8 +77,8 @@ export class GameWorld {
   // Game state
   private phase: ScreenPhase = 'menu';
   private mode: GameMode = 'survival';
-  private arenaId: ArenaId = 'scrapyard';
-  private arenaConfig: ArenaConfig = ARENAS.scrapyard;
+  private arenaId: ArenaId = ARENA_ORDER[0];
+  private arenaConfig: ArenaConfig = ARENAS[ARENA_ORDER[0]];
   private puzzleIndex = 0;
   private activePuzzle: PuzzleConfig | null = null;
   private puzzleDone = false;
@@ -94,6 +102,17 @@ export class GameWorld {
   private sandboxInvincible = true;
   private extraHazardsActive = false;
   private fps = 60;
+
+  // Multiplayer runtime sync
+  private mpClient: MultiplayerClient | null = null;
+  private mpMode: MultiplayerMode = 'COOP_CHAOS';
+  private mpSessionId = '';
+  private remotePlayers = new Map<string, Entity>();
+  private remoteTargets = new Map<string, { x: number; y: number; z: number; facingAngle: number }>();
+  private netKeyToEntity = new Map<string, Entity>();
+  private mpTetherNetToLocal = new Map<number, number>();
+  private mpSyncAccum = 0;
+  private mpWorldAccum = 0;
 
   // Input & targeting state
   private readonly keysDown = new Set<string>();
@@ -459,12 +478,17 @@ export class GameWorld {
     this.puzzleFailReason = '';
     this.puzzleFinishTimer = 0;
     this.extraHazardsActive = false;
+    this.remotePlayers.clear();
+    this.remoteTargets.clear();
+    this.netKeyToEntity.clear();
+    this.mpTetherNetToLocal.clear();
     this.deps.audio.updateTensionHum(0);
   }
 
   public setupAttractScene(arenaId: ArenaId): void {
-    this.arenaId = arenaId;
-    const arena = ARENAS[arenaId] ?? ARENAS.scrapyard;
+    this.mpClient = null;
+    const arena = ARENAS[arenaId] ?? ARENAS[ARENA_ORDER[0]];
+    this.arenaId = arena.id;
     this.phase = 'menu';
     this.resetSimulation();
     this.view.setArena(arena);
@@ -507,12 +531,14 @@ export class GameWorld {
   }
 
   public startGame(mode: GameMode, arenaId?: ArenaId, puzzleIndex = 0): void {
+    this.mpClient = null;
     this.deps.audio.unlock();
     this.mode = mode;
     this.puzzleIndex = Math.max(0, Math.min(PUZZLES.length - 1, puzzleIndex));
     this.activePuzzle = mode === 'puzzle' ? PUZZLES[this.puzzleIndex] : null;
     this.arenaId = this.activePuzzle ? this.activePuzzle.arenaId : (arenaId ?? this.arenaId);
-    const arena = ARENAS[this.arenaId] ?? ARENAS.scrapyard;
+    const arena = ARENAS[this.arenaId] ?? ARENAS[ARENA_ORDER[0]];
+    this.arenaId = arena.id;
 
     this.deps.save.setSelectedArena(this.arenaId);
     this.resetSimulation();
@@ -612,6 +638,203 @@ export class GameWorld {
     this.deps.audio.startMusic(mode === 'puzzle' ? puzzleIndex : 0, true);
     this.deps.sdk.gameplayStart();
     this.emitHud();
+  }
+
+  public startMultiplayerMatch(
+    mpMode: MultiplayerMode,
+    arenaId: ArenaId,
+    players: Record<string, RemotePlayerState>,
+    mySessionId: string,
+    mp: MultiplayerClient
+  ): void {
+    this.deps.audio.unlock();
+    this.mpClient = mp;
+    this.mpMode = mpMode;
+    this.mpSessionId = mySessionId;
+    this.mode = mpMode === 'COOP_CHAOS' ? 'survival' : 'sandbox';
+    this.activePuzzle = null;
+
+    const arena = ARENAS[arenaId] ?? ARENAS[ARENA_ORDER[0]];
+    this.arenaId = arena.id;
+    this.resetSimulation();
+    this.view.setArena(arena);
+    this.arenaConfig = arena;
+    this.phase = 'playing';
+    this.sandboxInvincible = false;
+
+    this.devices = arena.devices.map((d) => ({ ...d, phase: 0, cooldown: 0, active: true }));
+    this.view.setDevices(this.devices);
+
+    const spawned: Entity[] = [];
+    arena.initialObjects.forEach((obj, idx) => {
+      const ent = this.entities.createObject(obj.kind, obj.x, obj.z, this.simTime);
+      ent.netKey = `obj_${idx}`;
+      this.netKeyToEntity.set(ent.netKey, ent);
+      spawned.push(ent);
+    });
+    if (arena.permanentLinks) {
+      for (const link of arena.permanentLinks) {
+        const a = spawned[link.aIndex];
+        const b = spawned[link.bIndex];
+        if (a && b) {
+          this.tethers.createTether(a, b, link.typeId, this.simTime, {
+            permanent: true,
+            customRestLength: link.restLength,
+          });
+        }
+      }
+    }
+
+    const me = players[mySessionId];
+    const myX = me?.x ?? 0;
+    const myZ = me?.z ?? 10;
+    const localPlayer = this.entities.createPlayer(myX, myZ, this.simTime);
+    localPlayer.netKey = `player_${mySessionId}`;
+    this.netKeyToEntity.set(localPlayer.netKey, localPlayer);
+
+    for (const p of Object.values(players)) {
+      if (p.sessionId === mySessionId) continue;
+      const remote = this.entities.createRemotePlayer(
+        p.x,
+        p.z,
+        this.simTime,
+        p.skinId,
+        p.name,
+        `player_${p.sessionId}`
+      );
+      this.remotePlayers.set(p.sessionId, remote);
+      this.netKeyToEntity.set(remote.netKey!, remote);
+      this.remoteTargets.set(p.sessionId, { x: p.x, y: p.y, z: p.z, facingAngle: p.facingAngle });
+    }
+
+    if (mpMode === 'COOP_CHAOS') {
+      this.spawnNextWave();
+      this.showWaveBanner('CHAOS CO-OP · WORK TOGETHER', 2.4);
+    } else {
+      this.showWaveBanner('TETHER WARS · LAST BOT STANDING', 2.4);
+    }
+
+    this.snapReticleToNearest();
+    this.deps.audio.startMusic(0, true);
+    this.deps.sdk.gameplayStart();
+    this.emitHud();
+  }
+
+  public onRemotePlayerSync(p: RemotePlayerState): void {
+    if (!this.mpClient || p.sessionId === this.mpSessionId) return;
+    this.remoteTargets.set(p.sessionId, {
+      x: p.x,
+      y: p.y,
+      z: p.z,
+      facingAngle: p.facingAngle,
+    });
+    const ent = this.remotePlayers.get(p.sessionId);
+    if (ent) {
+      ent.hp = p.hp;
+      ent.vx = p.vx;
+      ent.vz = p.vz;
+    }
+  }
+
+  public onRemoteTetherCreated(t: RemoteTetherEvent): void {
+    if (!this.mpClient || t.ownerId === this.mpSessionId) return;
+    const a = this.netKeyToEntity.get(t.sourceKey);
+    const b = this.netKeyToEntity.get(t.targetKey);
+    if (!a || !b || a.destroyed || b.destroyed) return;
+    const created = this.tethers.createTether(a, b, t.typeId as TetherTypeId, this.simTime, {
+      customRestLength: t.restLength,
+    });
+    if (created) {
+      this.mpTetherNetToLocal.set(t.id, created.id);
+      this.deps.audio.playTetherConnect();
+    }
+  }
+
+  public onRemoteTetherBroken(netId: number): void {
+    const localId = this.mpTetherNetToLocal.get(netId);
+    if (localId !== undefined) {
+      this.tethers.removeTether(localId);
+      this.mpTetherNetToLocal.delete(netId);
+    }
+  }
+
+  public onRemoteWorldSnapshot(objs: WorldObjectSnapshot[]): void {
+    if (!this.mpClient || this.mpClient.isHost()) return;
+    for (const o of objs) {
+      const ent = this.netKeyToEntity.get(o.key);
+      if (!ent || ent.destroyed || ent.isStatic) continue;
+      const nx = ent.x + (o.x - ent.x) * 0.45;
+      const ny = ent.y + (o.y - ent.y) * 0.45;
+      const nz = ent.z + (o.z - ent.z) * 0.45;
+      ent.body.setTranslation({ x: nx, y: ny, z: nz }, true);
+      ent.body.setLinvel({ x: o.vx, y: o.vy, z: o.vz }, true);
+    }
+  }
+
+  public onRemoteFxEvent(_ev: Record<string, unknown>): void {
+    // Reserved for synced explosion/callout effects
+  }
+
+  private updateMultiplayerSync(realDt: number): void {
+    if (!this.mpClient || this.phase !== 'playing') return;
+
+    // Smoothly interpolate remote players
+    this.remotePlayers.forEach((ent, sid) => {
+      const target = this.remoteTargets.get(sid);
+      if (!target || ent.destroyed) return;
+      const alpha = 1 - Math.exp(-14 * realDt);
+      const nx = ent.x + (target.x - ent.x) * alpha;
+      const ny = ent.y + (target.y - ent.y) * alpha;
+      const nz = ent.z + (target.z - ent.z) * alpha;
+      ent.body.setNextKinematicTranslation({ x: nx, y: ny, z: nz });
+      ent.x = nx;
+      ent.y = ny;
+      ent.z = nz;
+      ent.facingAngle = target.facingAngle;
+      const spd = Math.hypot(ent.vx, ent.vz);
+      if (spd > 0.3) ent.walkPhase = (ent.walkPhase ?? 0) + realDt * spd * 1.4;
+    });
+
+    this.mpSyncAccum += realDt;
+    if (this.mpSyncAccum >= 0.05) {
+      this.mpSyncAccum = 0;
+      const p = this.entities.player;
+      if (p) {
+        this.mpClient.sendPlayerState({
+          x: p.x,
+          y: p.y,
+          z: p.z,
+          vx: p.vx,
+          vz: p.vz,
+          facingAngle: p.facingAngle ?? 0,
+          hp: p.hp,
+          alive: !p.destroyed,
+          score: this.score.score,
+        });
+      }
+    }
+
+    if (this.mpClient.isHost()) {
+      this.mpWorldAccum += realDt;
+      if (this.mpWorldAccum >= 0.066) {
+        this.mpWorldAccum = 0;
+        const objs: WorldObjectSnapshot[] = [];
+        this.netKeyToEntity.forEach((ent, key) => {
+          if (ent.category === 'object' && !ent.destroyed && !ent.isStatic) {
+            objs.push({
+              key,
+              x: ent.x,
+              y: ent.y,
+              z: ent.z,
+              vx: ent.vx,
+              vy: ent.vy,
+              vz: ent.vz,
+            });
+          }
+        });
+        if (objs.length > 0) this.mpClient.sendWorldSnapshot(objs);
+      }
+    }
   }
 
   public restartGame(): void {
@@ -964,6 +1187,9 @@ export class GameWorld {
 
     const created = this.tethers.createTether(a, b, this.selectedTetherType, this.simTime);
     if (!created) return;
+    if (this.mpClient && a.netKey && b.netKey) {
+      this.mpClient.requestTether(a.netKey, b.netKey, this.selectedTetherType, created.restLength);
+    }
 
     this.score.tethersCreated += 1;
     if (a.category === 'object') this.score.markObjectUsed(a.id);
@@ -1422,6 +1648,7 @@ export class GameWorld {
         this.updateHoverTargeting();
         this.deps.audio.updateTensionHum(this.tethers.peakTensionRatio);
         this.replay.update(realDt, this.simTime, this.entities, this.tethers.getAll(), this.score.comboCount);
+        this.updateMultiplayerSync(realDt);
         this.updateModeProgression(realDt);
       } else if (this.phase === 'menu') {
         this.updateAttractMode(realDt);
@@ -2494,13 +2721,10 @@ export class GameWorld {
     this.emitHud();
   }
 
-  private emitHud(): void {
+  public getState(): GameState {
     const player = this.entities.player;
-    const dodgeCd = player?.dodgeCooldown ?? 0;
-    const dodgeReadyRatio = Math.max(0, Math.min(1, 1 - dodgeCd / PLAYER.DODGE_COOLDOWN_SEC));
     const saveData = this.deps.save.getData();
-
-    let puzzleState: HudSnapshot['puzzle'] = null;
+    let puzzleState: PuzzleObjectiveState | null = null;
     if (this.mode === 'puzzle' && this.activePuzzle) {
       const p = this.activePuzzle;
       let cur = 0;
@@ -2525,44 +2749,53 @@ export class GameWorld {
         total: PUZZLES.length,
       };
     }
-
-    const snap: HudSnapshot = {
+    return {
       phase: this.phase,
       mode: this.mode,
       arenaId: this.arenaId,
-      wave: this.waves.currentWave,
-      waveBanner: this.waveBanner,
-      enemiesRemaining: this.entities.getEnemyCount(),
+      simTime: this.simTime,
+      entities: this.entities.getAll(),
+      tethers: this.tethers.getAll(),
+      devices: this.devices,
       score: this.score.score,
       bestScore: Math.max(saveData.bestScore, this.mode === 'survival' ? this.score.score : 0),
       comboCount: this.score.comboCount,
-      comboTimerRatio: this.score.getComboRatio(),
       bestCombo: this.score.bestCombo,
       comboLabel: this.score.comboLabel,
+      comboTimerRatio: this.score.getComboRatio(),
       playerHp: Math.ceil(player?.hp ?? 0),
       playerMaxHp: player?.maxHp ?? PLAYER.MAX_HP,
-      dodgeReadyRatio,
+      dodgeReadyRatio: Math.max(0, Math.min(1, 1 - (player?.dodgeCooldown ?? 0) / PLAYER.DODGE_COOLDOWN_SEC)),
       activeTethers: this.tethers.getPlayerTetherCount(),
       maxTethers: this.tethers.getMaxTethers(),
       peakTensionRatio: Math.min(1.2, this.tethers.peakTensionRatio),
       selectedTetherType: this.selectedTetherType,
-      unlockedTethers: this.getAvailableTethers(),
       hasSourceSelected: this.selectedSourceId !== null,
-      hasHoveredTether: this.hoveredTetherId !== null,
       reticleLocked: this.hoveredEntityId !== null,
-      totalTethersMade: this.score.tethersCreated,
+      puzzle: puzzleState,
+      inputStatus: this.getInputStatus(),
+    };
+  }
+
+  private emitHud(): void {
+    const s = this.getState();
+    this.deps.bus.emit('hud', {
+      ...s,
+      wave: this.waves.currentWave,
+      waveBanner: this.waveBanner,
+      enemiesRemaining: this.entities.getEnemyCount(),
+      unlockedTethers: this.getAvailableTethers(),
+      hasHoveredTether: this.hoveredTetherId !== null,
+      totalTethersMade: this.deps.save.getData().totalTethers + this.score.tethersCreated,
       sandboxInvincible: this.sandboxInvincible,
       sandboxPadFocus: this.sandboxPadFocus,
       inputDevice: this.inputDevice,
       gamepadConnected: this.gamepad.connected,
       gamepadBrand: this.gamepad.brand,
-      puzzle: puzzleState,
       reviveAvailable: !this.reviveUsed,
-      fps: Math.round(this.fps),
+      fps: this.fps,
       statusToast: this.toastText,
-    };
-
-    this.deps.bus.emit('hud', snap);
+    });
   }
 
   public shutdown(): void {

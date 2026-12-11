@@ -235,6 +235,7 @@ export class WorldView {
     this.hemi.color.lerp(new THREE.Color(0xdbeafe), 0.65);
 
     // Sky dome
+    const skyMid = arena.skyMid ?? '#000000';
     const sky = new THREE.Mesh(
       new THREE.SphereGeometry(430, 32, 20),
       new THREE.MeshBasicMaterial({
@@ -444,7 +445,7 @@ export class WorldView {
       this.envRT = null;
     }
     const envScene = new THREE.Scene();
-    envScene.background = new THREE.Color(arena.skyMid);
+    envScene.background = new THREE.Color(arena.skyMid ?? '#000000');
     const topLight = new THREE.Mesh(
       new THREE.PlaneGeometry(30, 30),
       new THREE.MeshBasicMaterial({ color: 0xfff4e0, side: THREE.DoubleSide })
@@ -453,13 +454,13 @@ export class WorldView {
     topLight.lookAt(0, 0, 0);
     const accentCard = new THREE.Mesh(
       new THREE.PlaneGeometry(26, 14),
-      new THREE.MeshBasicMaterial({ color: arena.accentHex, side: THREE.DoubleSide })
+      new THREE.MeshBasicMaterial({ color: arena.accentHex as any, side: THREE.DoubleSide })
     );
     accentCard.position.set(16, 4, -16);
     accentCard.lookAt(0, 0, 0);
     const floorBounce = new THREE.Mesh(
       new THREE.PlaneGeometry(40, 40),
-      new THREE.MeshBasicMaterial({ color: arena.slabColor, side: THREE.DoubleSide })
+      new THREE.MeshBasicMaterial({ color: arena.slabColor as any, side: THREE.DoubleSide })
     );
     floorBounce.position.set(0, -14, 0);
     floorBounce.lookAt(0, 0, 0);
@@ -521,7 +522,7 @@ export class WorldView {
       g.add(beacon);
 
       // Arena-specific silhouettes
-      if (arena.id === 'construction' && i % 4 === 0) {
+      if ((arena.id === 'construction' || arena.id === 'pressure_cooker' || arena.id === 'pendulum_promenade') && i % 4 === 0) {
         // Distant crane boom
         const boom = new THREE.Mesh(new THREE.BoxGeometry(22, 1.1, 1.2), darkMat);
         boom.position.set(x, -28 + h + 1.2, z);
@@ -534,7 +535,7 @@ export class WorldView {
           z - Math.sin(-angle + 0.6) * 10
         );
         g.add(tipLight);
-      } else if (arena.id === 'neon_lab' && i % 3 === 1) {
+      } else if ((arena.id === 'neon_lab' || arena.id === 'magnet_ball_pit' || arena.id === 'shatter_bridge_archipelago') && i % 3 === 1) {
         // Floating energy ring around select towers
         const halo = new THREE.Mesh(
           new THREE.TorusGeometry(w * 0.9, 0.18, 6, 20).rotateX(Math.PI / 2),
@@ -542,7 +543,7 @@ export class WorldView {
         );
         halo.position.set(x, -28 + h * 0.72, z);
         g.add(halo);
-      } else if (arena.id === 'scrapyard' && i % 4 === 2) {
+      } else if ((arena.id === 'scrapyard' || arena.id === 'kinetic_spire') && i % 4 === 2) {
         // Industrial smokestack pipe
         const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.2, 10, 10), darkMat);
         pipe.position.set(x, -28 + h + 5, z);
@@ -563,7 +564,7 @@ export class WorldView {
   }
 
   public addEntity(e: Entity, skinId: string): void {
-    const v = buildEntityVisual(e, skinId);
+    const v = buildEntityVisual(e, e.remoteSkinId ?? skinId);
     this.visuals.set(e.id, v);
     this.scene.add(v.group);
     v.group.position.set(e.x, e.y, e.z);
@@ -656,7 +657,7 @@ export class WorldView {
     // Ground reticles
     const hovered = f.hoveredId !== null ? this.byId.get(f.hoveredId) : undefined;
     const selected = f.selectedId !== null ? this.byId.get(f.selectedId) : undefined;
-    const player = f.entities.find((e) => e.category === 'player');
+    const player = f.entities.find((e) => e.category === 'player' && !e.isRemote);
     this.playerRing.visible = !!player;
     if (player) {
       this.playerRing.position.set(player.x, 0.07, player.z);

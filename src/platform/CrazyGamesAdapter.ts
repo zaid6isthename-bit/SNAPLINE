@@ -13,6 +13,18 @@ interface CrazyGamesSDKv3 {
     gameplayStart: () => void;
     gameplayStop: () => void;
     happytime: () => void;
+    isInstantMultiplayer?: boolean;
+    inviteParams?: Record<string, string> | null;
+    updateRoom?: (data: {
+      roomId?: string;
+      isJoinable?: boolean;
+      inviteParams?: Record<string, string>;
+    }) => void;
+    leftRoom?: () => void;
+    addJoinRoomListener?: (callback: (params: Record<string, string>) => void) => void;
+  };
+  user?: {
+    getUser?: () => Promise<{ username?: string } | null>;
   };
   ad?: {
     requestAd: (type: 'midgame' | 'rewarded', callbacks?: CrazyGamesAdCallbacks) => void;
@@ -77,6 +89,59 @@ export class CrazyGamesAdapter {
       this.sdk?.game?.happytime();
     } catch {
       // Ignore SDK runtime errors
+    }
+  }
+
+  public isInstantMultiplayer(): boolean {
+    try {
+      return !!this.sdk?.game?.isInstantMultiplayer;
+    } catch {
+      return false;
+    }
+  }
+
+  public getInviteParams(): Record<string, string> | null {
+    try {
+      return this.sdk?.game?.inviteParams ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  public addJoinRoomListener(cb: (params: Record<string, string>) => void): void {
+    try {
+      this.sdk?.game?.addJoinRoomListener?.(cb);
+    } catch {
+      // Ignore SDK runtime errors
+    }
+  }
+
+  public updateRoom(roomId: string, isJoinable: boolean, roomCode?: string): void {
+    try {
+      this.sdk?.game?.updateRoom?.({
+        roomId,
+        isJoinable,
+        inviteParams: roomCode ? { roomId, roomCode } : { roomId },
+      });
+    } catch {
+      // Ignore SDK runtime errors
+    }
+  }
+
+  public leftRoom(): void {
+    try {
+      this.sdk?.game?.leftRoom?.();
+    } catch {
+      // Ignore SDK runtime errors
+    }
+  }
+
+  public async getUsername(): Promise<string | null> {
+    try {
+      const u = await this.sdk?.user?.getUser?.();
+      return u?.username ?? null;
+    } catch {
+      return null;
     }
   }
 

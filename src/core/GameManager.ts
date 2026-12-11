@@ -1,6 +1,7 @@
 import { EventBus } from '@/core/EventBus';
 import type { ArenaId, EnemyKind, GameMode, GameSettings, ObjectKind, TetherTypeId } from '@/core/types';
 import { GameWorld, type GameDeps } from '@/game/GameWorld';
+import { MultiplayerClient } from '@/multiplayer/MultiplayerClient';
 import { PhysicsManager } from '@/physics/PhysicsManager';
 import { CrazyGamesAdapter } from '@/platform/CrazyGamesAdapter';
 import { WorldView } from '@/render3d/WorldView';
@@ -12,6 +13,7 @@ export class GameManager {
   public readonly save = new SaveManager();
   public readonly audio = new AudioManager();
   public readonly sdk = new CrazyGamesAdapter();
+  public readonly mp: MultiplayerClient;
 
   private view: WorldView | null = null;
   private world: GameWorld | null = null;
@@ -19,12 +21,55 @@ export class GameManager {
   private gateBusy = false;
   private gateTimers: number[] = [];
 
+  constructor() {
+    this.mp = new MultiplayerClient(this.sdk, {
+      onRoomState: (state) => this.bus.emit('lobby', state),
+      onMatchStarted: (data) => {
+        this.runWithGate(() => {
+          this.world?.startMultiplayerMatch(
+            data.mode,
+            data.arenaId,
+            data.players,
+            this.mp.getSessionId(),
+            this.mp
+          );
+        });
+      },
+      onMatchLobby: () => {
+        this.world?.returnToMenu();
+      },
+      onPlayerSync: (p) => this.world?.onRemotePlayerSync(p),
+      onTetherCreated: (t) => this.world?.onRemoteTetherCreated(t),
+      onTetherBroken: (id) => this.world?.onRemoteTetherBroken(id),
+      onWorldSnapshot: (objs) => this.world?.onRemoteWorldSnapshot(objs),
+      onFxEvent: (ev) => this.world?.onRemoteFxEvent(ev),
+    });
+  }
+
+  public getGameState(): any {
+    return this.world?.getState();
+  }
+
   /** Boots the Rapier WASM physics engine, the Three.js WebGL view, and the game world. */
   public async mount(container: HTMLElement): Promise<void> {
     if (this.world || this.destroyed) return;
 
     this.audio.applySettings(this.save.getData().settings);
-    void this.sdk.init();
+    void this.sdk.init().then(async (ok) => {
+      if (!ok || this.destroyed) return;
+      const save = this.save.getData();
+      const name = (await this.sdk.getUsername()) || 'Player';
+      this.sdk.addJoinRoomListener((params) => {
+        const roomId = params.roomId;
+        if (roomId) void this.mp.joinByRoomId(roomId, name, save.selectedSkin).catch(() => {});
+      });
+      const invite = this.sdk.getInviteParams();
+      if (invite?.roomId) {
+        void this.mp.joinByRoomId(invite.roomId, name, save.selectedSkin).catch(() => {});
+      } else if (this.sdk.isInstantMultiplayer()) {
+        void this.mp.createRoom('COOP_CHAOS', save.selectedArena, name, save.selectedSkin).catch(() => {});
+      }
+    });
     if (typeof window !== 'undefined') {
       const unlockOnFirstInput = () => this.audio.unlock();
       window.addEventListener('pointerdown', unlockOnFirstInput, { once: true, passive: true });
@@ -213,6 +258,7 @@ export class GameManager {
     this.destroyed = true;
     this.clearGateTimers();
     this.sdk.gameplayStop();
+    this.room?.leave();
     this.world?.shutdown();
     this.view?.dispose();
     this.audio.destroy();

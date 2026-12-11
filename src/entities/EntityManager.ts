@@ -144,6 +144,40 @@ export class EntityManager {
     return entity;
   }
 
+  public createRemotePlayer(
+    x: number,
+    z: number,
+    simTime: number,
+    skinId: string,
+    name: string,
+    netKey: string
+  ): Entity {
+    const world = this.physics.world;
+    const body = world.createRigidBody(
+      RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(x, PLAYER.RADIUS, z)
+    );
+    const collider = world.createCollider(
+      RAPIER.ColliderDesc.ball(PLAYER.RADIUS).setActiveEvents(EVENTS),
+      body
+    );
+
+    const entity = this.baseEntity(this.nextId++, 'player', body, collider, x, PLAYER.RADIUS, z, simTime);
+    entity.radius = PLAYER.RADIUS;
+    entity.height = 2.4;
+    entity.restY = PLAYER.RADIUS;
+    entity.mass = PLAYER.MASS;
+    entity.hp = PLAYER.MAX_HP;
+    entity.maxHp = PLAYER.MAX_HP;
+    entity.isRemote = true;
+    entity.remoteSkinId = skinId;
+    entity.remoteName = name;
+    entity.netKey = netKey;
+    entity.spoolAngle = 0;
+
+    this.register(entity);
+    return entity;
+  }
+
   public createObject(
     kind: ObjectKind,
     x: number,

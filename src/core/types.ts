@@ -29,7 +29,15 @@ export interface InputStatus {
   gamepadName: string;
 }
 
-export type ArenaId = 'scrapyard' | 'neon_lab' | 'construction';
+export type ArenaId =
+  | 'scrapyard'
+  | 'neon_lab'
+  | 'construction'
+  | 'kinetic_spire'
+  | 'magnet_ball_pit'
+  | 'shatter_bridge_archipelago'
+  | 'pressure_cooker'
+  | 'pendulum_promenade';
 
 export type TetherTypeId = 'standard' | 'bouncy' | 'magnetic' | 'chain' | 'volatile';
 
@@ -98,6 +106,11 @@ export interface Entity {
   // Optional subtype tags
   objectKind?: ObjectKind;
   enemyKind?: EnemyKind;
+  // Multiplayer sync metadata
+  netKey?: string;
+  isRemote?: boolean;
+  remoteSkinId?: string;
+  remoteName?: string;
   // Object-specific runtime state
   fuseTimer?: number;
   fuseMax?: number;

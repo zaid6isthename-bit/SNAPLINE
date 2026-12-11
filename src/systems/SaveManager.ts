@@ -1,8 +1,17 @@
+import { ARENA_ORDER, ARENAS } from '@/config/arenas';
 import { PLAYER_SKINS, RANKS } from '@/config/constants';
 import type { ArenaId, GameSettings, SaveData, TetherTypeId } from '@/core/types';
 import { TETHER_ORDER, TETHER_TYPES } from '@/tether/TetherTypes';
 
 const STORAGE_KEY = 'snapline_save_v1';
+
+function createDefaultMastery(): SaveData['arenaMastery'] {
+  const m = {} as SaveData['arenaMastery'];
+  for (const id of ARENA_ORDER) {
+    m[id] = { bestScore: 0, bestWave: 0, runs: 0 };
+  }
+  return m;
+}
 
 function createDefaultSave(): SaveData {
   return {
@@ -14,13 +23,9 @@ function createDefaultSave(): SaveData {
     totalTethers: 0,
     selectedSkin: 'inventor',
     selectedTether: 'standard',
-    selectedArena: 'scrapyard',
+    selectedArena: ARENA_ORDER[0],
     completedPuzzles: [],
-    arenaMastery: {
-      scrapyard: { bestScore: 0, bestWave: 0, runs: 0 },
-      neon_lab: { bestScore: 0, bestWave: 0, runs: 0 },
-      construction: { bestScore: 0, bestWave: 0, runs: 0 },
-    },
+    arenaMastery: createDefaultMastery(),
     tutorialDone: false,
     settings: {
       muted: false,
@@ -47,9 +52,14 @@ export class SaveManager {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (!raw) return def;
       const parsed = JSON.parse(raw) as Partial<SaveData>;
+      const selectedArena =
+        parsed.selectedArena && parsed.selectedArena in ARENAS
+          ? parsed.selectedArena
+          : def.selectedArena;
       return {
         ...def,
         ...parsed,
+        selectedArena,
         arenaMastery: {
           ...def.arenaMastery,
           ...(parsed.arenaMastery ?? {}),
@@ -74,14 +84,16 @@ export class SaveManager {
   }
 
   public getData(): SaveData {
+    const mastery = createDefaultMastery();
+    for (const id of ARENA_ORDER) {
+      if (this.data.arenaMastery[id]) {
+        mastery[id] = { ...this.data.arenaMastery[id] };
+      }
+    }
     return {
       ...this.data,
       completedPuzzles: [...this.data.completedPuzzles],
-      arenaMastery: {
-        scrapyard: { ...this.data.arenaMastery.scrapyard },
-        neon_lab: { ...this.data.arenaMastery.neon_lab },
-        construction: { ...this.data.arenaMastery.construction },
-      },
+      arenaMastery: mastery,
       settings: { ...this.data.settings },
     };
   }

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { ARENAS } from '@/config/arenas';
+import { ARENA_ORDER, ARENAS } from '@/config/arenas';
 import { PHYSICS } from '@/config/constants';
 import type { ReplayClip, ReplayEventSample } from '@/core/types';
 import { TETHER_TYPES } from '@/tether/TetherTypes';
@@ -42,7 +42,7 @@ export function ReplayCanvas({ clip }: ReplayCanvasProps) {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const arena = ARENAS[clip.arenaId] ?? ARENAS.scrapyard;
+    const arena = ARENAS[clip.arenaId] ?? ARENAS[ARENA_ORDER[0]];
     let rafId = 0;
     const startTime = performance.now();
     const activeFx: (ReplayEventSample & { bornAt: number })[] = [];

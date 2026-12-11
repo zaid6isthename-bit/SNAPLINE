@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Heart, Home, RotateCcw, Trophy, Zap } from 'lucide-react';
-import { ARENAS } from '@/config/arenas';
+import { ARENA_ORDER, ARENAS } from '@/config/arenas';
 import type { GameManager } from '@/core/GameManager';
 import type { InputStatus, PadNavAction, RunResultSnapshot } from '@/core/types';
 import { PadGlyph } from '@/ui/InputGlyph';
@@ -15,7 +15,7 @@ interface ResultsUIProps {
 type ActionKey = 'primary' | 'revive' | 'doubleXp' | 'menu';
 
 export function ResultsUI({ manager, result, input }: ResultsUIProps) {
-  const arena = ARENAS[result.arenaId] ?? ARENAS.scrapyard;
+  const arena = ARENAS[result.arenaId] ?? ARENAS[ARENA_ORDER[0]];
   const isPad = input.device === 'gamepad';
   const brand = input.gamepadBrand;
   const isNextTrial = result.mode === 'puzzle' && result.victory && !!result.hasNextPuzzle;
