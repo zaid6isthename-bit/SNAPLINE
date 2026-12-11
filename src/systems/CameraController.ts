@@ -72,9 +72,12 @@ export class CameraController {
     const fovTarget = safeAspect < 0.8 ? 52 : safeAspect < 1.25 ? 46 : 40;
     this.fov += (fovTarget - this.fov) * (1 - Math.exp(-4 * realDtSec));
 
-    // Distance needed to frame the whole arena horizontally
-    const hfovHalf = Math.atan(Math.tan((this.fov * Math.PI) / 360) * safeAspect);
-    const fit = Math.max(30, Math.min(100, 26 / Math.tan(hfovHalf)));
+    // Distance needed to frame the arena both horizontally and vertically (prevents bottom blind spots on wide phones)
+    const vfovHalf = (this.fov * Math.PI) / 360;
+    const hfovHalf = Math.atan(Math.tan(vfovHalf) * safeAspect);
+    const fitH = 26 / Math.tan(hfovHalf);
+    const fitV = 17.5 / Math.tan(vfovHalf);
+    const fit = Math.max(30, Math.min(100, Math.max(fitH, fitV)));
 
     let targetFx: number;
     let targetFy: number;
@@ -93,12 +96,12 @@ export class CameraController {
       // Ease azimuth back to the nearest multiple of 2π (controls stay screen-aligned)
       const wrapped = Math.atan2(Math.sin(this.azimuth), Math.cos(this.azimuth));
       this.azimuth = wrapped * Math.exp(-3.2 * realDtSec);
-      const follow = safeAspect < 1 ? 0.8 : 0.52;
+      const follow = safeAspect < 1 ? 0.8 : safeAspect > 1.85 ? 0.66 : 0.56;
       targetFx = tx * follow;
       targetFy = 1 + Math.max(0, ty - 1) * 0.25;
       targetFz = tz * follow;
-      targetDist = fit * 0.86 - Math.min(5, enemyCount * 0.4) - this.zoomPunch * 60;
-      targetPitch = 0.93;
+      targetDist = fit * 0.88 - Math.min(5, enemyCount * 0.35) - this.zoomPunch * 60;
+      targetPitch = safeAspect > 1.85 ? 1.0 : 0.95;
     }
 
     const smooth = 1 - Math.exp(-5.5 * realDtSec);
