@@ -178,6 +178,7 @@ export class PhysicsRoom extends Room {
           p.status = PLAYER_STATUS.SPECTATING;
           p.placement = result.eliminated.placement ?? 0;
           this.state.tethers = this.state.tethers.filter((t) => t.ownerId !== client.sessionId);
+          this.broadcast("player:sync", { sessionId: client.sessionId, ...p }, { except: client });
           this.broadcastState();
           if (result.victory) {
             this.broadcastVictory(result.victory);
@@ -367,9 +368,11 @@ export class PhysicsRoom extends Room {
     if (this.state.status === "lobby") {
       delete this.state.players[client.sessionId];
     } else if (this.state.players[client.sessionId]) {
-      this.state.players[client.sessionId].alive = false;
-      this.state.players[client.sessionId].hp = 0;
-      this.state.players[client.sessionId].status = PLAYER_STATUS.DISCONNECTED;
+      const p = this.state.players[client.sessionId];
+      p.alive = false;
+      p.hp = 0;
+      p.status = PLAYER_STATUS.DISCONNECTED;
+      this.broadcast("player:sync", { sessionId: client.sessionId, ...p }, { except: client });
     }
 
     this.state.tethers = this.state.tethers.filter((t) => t.ownerId !== client.sessionId);

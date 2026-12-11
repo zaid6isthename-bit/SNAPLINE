@@ -750,9 +750,10 @@ export class GameWorld {
       ent.vz = p.vz;
       if (!p.alive && !ent.destroyed) {
         ent.hp = 0;
-        ent.destroyed = true;
-        this.view.effects.burst(ent.x, ent.y + 0.5, ent.z, 0xff4d6d, 16, 8, 'spark', 0.65);
-        this.entities.destroyEntity(ent);
+        this.view.effects.burst(ent.x, ent.y + 0.6, ent.z, 0xff4d6d, 22, 9.5, 'spark', 0.75);
+        this.view.effects.burst(ent.x, ent.y + 0.4, ent.z, 0xffb020, 12, 6.5, 'glow', 0.65);
+        this.deps.audio.playEnemyKO();
+        this.entities.remove(ent);
         this.remotePlayers.delete(p.sessionId);
         if (this.isSpectating && this.spectateTargetId === p.sessionId) {
           this.cycleSpectateTarget(1);
@@ -764,18 +765,21 @@ export class GameWorld {
   private enterSpectatorMode(): void {
     this.isSpectating = true;
     const player = this.entities.player;
+    const px = player?.x ?? 0;
+    const py = player?.y ?? 0;
+    const pz = player?.z ?? 0;
     if (player && !player.destroyed) {
       player.hp = 0;
-      player.destroyed = true;
-      this.view.effects.burst(player.x, player.y + 0.5, player.z, 0xff4d6d, 16, 8, 'spark', 0.65);
-      this.entities.destroyEntity(player);
+      this.view.effects.burst(px, py + 0.6, pz, 0xff4d6d, 22, 9.5, 'spark', 0.75);
+      this.view.effects.burst(px, py + 0.4, pz, 0xffb020, 12, 6.5, 'glow', 0.65);
+      this.entities.remove(player);
     }
     this.selectedSourceId = null;
     this.dragStartEntityId = null;
     this.mpClient?.sendPlayerState({
-      x: player?.x ?? 0,
-      y: player?.y ?? 0,
-      z: player?.z ?? 0,
+      x: px,
+      y: py,
+      z: pz,
       vx: 0,
       vz: 0,
       facingAngle: 0,
