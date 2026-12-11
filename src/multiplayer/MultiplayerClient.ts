@@ -68,14 +68,18 @@ export interface MultiplayerCallbacks {
 function getServerEndpoints(): { ws: string; http: string } {
   const customWs = (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_COLYSEUS_URL;
   if (customWs) {
-    const http = customWs.replace(/^ws(s?):\/\//, 'http$1://');
-    return { ws: customWs, http };
+    const cleanWs = customWs.replace(/\/+$/, '');
+    const http = cleanWs.replace(/^ws(s?):\/\//, 'http$1://');
+    return { ws: cleanWs, http };
   }
   const host = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
-  const proto = typeof window !== 'undefined' && window.location.protocol === 'https:' ? 'wss' : 'ws';
-  const httpProto = proto === 'wss' ? 'https' : 'http';
-  const targetHost = host === 'localhost' || host === '127.0.0.1' ? 'localhost:2567' : `${host}:2567`;
-  return { ws: `${proto}://${targetHost}`, http: `${httpProto}://${targetHost}` };
+  if (host === 'localhost' || host === '127.0.0.1') {
+    return { ws: 'ws://localhost:2567', http: 'http://localhost:2567' };
+  }
+  return {
+    ws: 'wss://snapline-skdu.onrender.com',
+    http: 'https://snapline-skdu.onrender.com',
+  };
 }
 
 export class MultiplayerClient {
