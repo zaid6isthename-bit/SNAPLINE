@@ -330,10 +330,16 @@ export function HUD({ manager, hud, save }: HudProps) {
           {isTouch && !isPad && (
             <div
               onPointerDown={handleJoyDown}
-              onPointerMove={(e) => updateJoy(e.clientX, e.clientY)}
-              onPointerUp={endJoy}
-              onPointerCancel={endJoy}
-              className="pointer-events-auto relative flex h-24 w-24 items-center justify-center rounded-full border-[3px] border-[#090D16] bg-[#161E2C]/85 shadow-[0_4px_0_#090D16,inset_0_0_0_3px_#2D3950] touch-none"
+              onPointerMove={(e) => {
+                if (e.pointerId === joyRef.current.id) updateJoy(e.clientX, e.clientY);
+              }}
+              onPointerUp={(e) => {
+                if (e.pointerId === joyRef.current.id) endJoy();
+              }}
+              onPointerCancel={(e) => {
+                if (e.pointerId === joyRef.current.id) endJoy();
+              }}
+              className="pointer-events-auto relative flex h-24 w-24 items-center justify-center rounded-full border-[3px] border-[#090D16] bg-[#161E2C]/85 shadow-[0_4px_0_#090D16,inset_0_0_0_3px_#2D3950] touch-none select-none"
             >
               <span className="pointer-events-none absolute top-1.5 h-1.5 w-1.5 rounded-full bg-[#FFB020]/70" />
               <span className="pointer-events-none absolute bottom-1.5 h-1.5 w-1.5 rounded-full bg-[#FFB020]/70" />
@@ -488,7 +494,7 @@ export function HUD({ manager, hud, save }: HudProps) {
         </div>
 
         {/* Bottom Right: Physical Action Switches (LINK on gamepad, CUT, DASH) */}
-        <div className="pointer-events-auto flex items-end gap-1.5 sm:gap-2">
+        <div className="pointer-events-auto flex items-end gap-1.5 sm:gap-2 touch-none select-none">
           {isPad && (
             <div
               className={`hidden sm:flex h-[54px] min-w-[50px] flex-col items-center justify-center gap-1 rounded-[5px] border-[2.5px] border-[#090D16] px-2.5 shadow-[0_4px_0_#0D131D,0_6px_0_#090D16] ${
@@ -506,9 +512,21 @@ export function HUD({ manager, hud, save }: HudProps) {
 
           <button
             type="button"
-            onClick={() => manager.triggerSnapTether(false)}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              e.preventDefault();
+              if (hud.activeTethers > 0 || hud.hasSourceSelected) {
+                manager.triggerSnapTether(false);
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                manager.triggerSnapTether(false);
+              }
+            }}
             disabled={hud.activeTethers === 0 && !hud.hasSourceSelected}
-            className={`btn-arcade flex h-[50px] sm:h-[54px] min-w-[46px] sm:min-w-[50px] flex-col items-center justify-center gap-1 px-2.5 sm:px-3 ${
+            className={`btn-arcade touch-none select-none flex h-[50px] sm:h-[54px] min-w-[46px] sm:min-w-[50px] flex-col items-center justify-center gap-1 px-2.5 sm:px-3 ${
               hud.activeTethers > 0 || hud.hasSourceSelected
                 ? 'btn-coral'
                 : 'btn-steel opacity-55 cursor-default'
@@ -526,8 +544,18 @@ export function HUD({ manager, hud, save }: HudProps) {
 
           <button
             type="button"
-            onClick={() => manager.triggerDodge()}
-            className={`btn-arcade relative overflow-hidden flex h-[50px] sm:h-[54px] min-w-[48px] sm:min-w-[54px] flex-col items-center justify-center gap-1 px-2.5 sm:px-3.5 ${
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              e.preventDefault();
+              manager.triggerDodge();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                manager.triggerDodge();
+              }
+            }}
+            className={`btn-arcade touch-none select-none relative overflow-hidden flex h-[50px] sm:h-[54px] min-w-[48px] sm:min-w-[54px] flex-col items-center justify-center gap-1 px-2.5 sm:px-3.5 ${
               hud.dodgeReadyRatio >= 1 ? 'btn-cyan' : 'btn-steel text-[#9AA6BA]'
             }`}
             title="Dodge Dash (SPACE / LT)"
