@@ -147,6 +147,21 @@ export class GamepadManager {
     return btn >= 0 && btn < NUM_BTNS && this.released[btn] === 1;
   }
 
+  private static isUsablePad(p: Gamepad | null | undefined): p is Gamepad {
+    return !!p && p.connected && (p.buttons.length >= 8 || p.axes.length >= 2);
+  }
+
+  private static padHasActivity(p: Gamepad): boolean {
+    for (let i = 0; i < Math.min(16, p.buttons.length); i++) {
+      const b = p.buttons[i];
+      if (b && (b.pressed || b.value > 0.35)) return true;
+    }
+    for (let i = 0; i < Math.min(4, p.axes.length); i++) {
+      if (Math.abs(p.axes[i] ?? 0) > 0.28) return true;
+    }
+    return false;
+  }
+
   /**
    * Polls the active gamepad once per animation frame and updates button edges & stick vectors.
    */
@@ -158,15 +173,24 @@ export class GamepadManager {
     const pads = this.source();
     let pad: Gamepad | null = null;
 
-    // Prefer the previously active slot if still connected, otherwise pick the first connected pad
-    if (this.activeIndex >= 0 && this.activeIndex < pads.length) {
+    // Prefer a connected pad that is actively receiving input (handles Android/iOS multi-slot Bluetooth pads)
+    for (let i = 0; i < pads.length; i++) {
+      const candidate = pads[i];
+      if (GamepadManager.isUsablePad(candidate) && GamepadManager.padHasActivity(candidate)) {
+        pad = candidate;
+        break;
+      }
+    }
+
+    // Otherwise keep the previously active usable slot, or pick the first usable connected pad
+    if (!pad && this.activeIndex >= 0 && this.activeIndex < pads.length) {
       const candidate = pads[this.activeIndex];
-      if (candidate && candidate.connected) pad = candidate;
+      if (GamepadManager.isUsablePad(candidate)) pad = candidate;
     }
     if (!pad) {
       for (let i = 0; i < pads.length; i++) {
         const p = pads[i];
-        if (p && p.connected) {
+        if (GamepadManager.isUsablePad(p)) {
           pad = p;
           break;
         }
@@ -244,6 +268,24 @@ export class GamepadManager {
           isDown = b.pressed || b.value >= 0.5;
         }
       }
+
+      // Android/mobile non-standard Bluetooth controllers often map D-pad to axes[9] HAT switch
+      if (
+        !isDown &&
+        pad.mapping !== 'standard' &&
+        i >= PAD_BTN.UP &&
+        i <= PAD_BTN.RIGHT &&
+        pad.axes.length >= 10
+      ) {
+        const hat = pad.axes[9];
+        if (Number.isFinite(hat) && hat >= -1.05 && hat <= 1.05) {
+          if (i === PAD_BTN.UP) isDown = hat <= -0.65 || hat >= 0.9;
+          else if (i === PAD_BTN.RIGHT) isDown = hat >= -0.8 && hat <= -0.1;
+          else if (i === PAD_BTN.DOWN) isDown = hat >= -0.2 && hat <= 0.5;
+          else if (i === PAD_BTN.LEFT) isDown = hat >= 0.4 && hat <= 1.05;
+        }
+      }
+
       if (isDown && !wasDown) {
         this.pressed[i] = 1;
         this.hadInputThisFrame = true;

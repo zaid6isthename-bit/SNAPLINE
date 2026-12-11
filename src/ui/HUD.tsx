@@ -201,7 +201,7 @@ export function HUD({ manager, hud, save }: HudProps) {
         <div className="pointer-events-auto flex shrink-0 items-center gap-1 sm:gap-1.5">
           {hud.gamepadConnected && (
             <div
-              className="hidden md:flex h-9 items-center gap-1 rounded-[4px] border-2 border-[#090D16] bg-[#131A26] px-2 text-[#2ED573] shadow-[0_3px_0_#090D16]"
+              className="flex h-8 sm:h-9 items-center gap-1 rounded-[4px] border-2 border-[#090D16] bg-[#131A26] px-2 text-[#2ED573] shadow-[0_3px_0_#090D16]"
               title="Controller Connected"
             >
               <IconGamepad className="h-4 w-4" />
@@ -439,7 +439,7 @@ export function HUD({ manager, hud, save }: HudProps) {
                   </div>
                 )}
                 {isPad ? (
-                  <span className="hidden sm:inline-flex items-center gap-0.5">
+                  <span className="inline-flex items-center gap-0.5">
                     <PadGlyph button="LB" brand={brand} size="xs" />
                     <PadGlyph button="RB" brand={brand} size="xs" />
                   </span>
