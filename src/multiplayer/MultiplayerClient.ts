@@ -69,8 +69,15 @@ export interface ScorecardEntry {
 }
 
 export interface MatchEndedData {
+  matchId?: string;
   mode: MultiplayerMode;
+  isDraw?: boolean;
   winnerId: string | null;
+  winnerPlayerId?: string | null;
+  winnerUsername?: string;
+  winnerCharacterId?: string;
+  serverTimestamp?: number;
+  victoryAnimationId?: string;
   scorecard: ScorecardEntry[];
 }
 
@@ -110,10 +117,46 @@ export class MultiplayerClient {
   public readonly voice = new VoiceChatManager();
   private room: Room | null = null;
   private roomState: RoomSnapshot | null = null;
+  private opSeq = 0;
+  private pendingAbort: AbortController | null = null;
+  private lastEndedMatchId: string | null = null;
+  private readonly playerId: string;
 
   constructor(sdk: CrazyGamesAdapter, callbacks: MultiplayerCallbacks) {
     this.sdk = sdk;
     this.callbacks = callbacks;
+    let stored = '';
+    try {
+      stored = window.sessionStorage.getItem('snapline_player_id') || '';
+      if (!stored) {
+        stored = `p_${Math.random().toString(36).slice(2, 10)}_${Date.now().toString(36)}`;
+        window.sessionStorage.setItem('snapline_player_id', stored);
+      }
+    } catch {
+      stored = `p_${Math.random().toString(36).slice(2, 10)}`;
+    }
+    this.playerId = stored;
+  }
+
+  public cancelPendingOperations(): void {
+    ++this.opSeq;
+    this.pendingAbort?.abort();
+    this.pendingAbort = null;
+  }
+
+  private beginConnectOp(externalSignal?: AbortSignal): { opId: number; signal: AbortSignal } {
+    this.pendingAbort?.abort();
+    const ac = new AbortController();
+    this.pendingAbort = ac;
+    if (externalSignal) {
+      if (externalSignal.aborted) ac.abort();
+      else externalSignal.addEventListener('abort', () => ac.abort(), { once: true });
+    }
+    return { opId: ++this.opSeq, signal: ac.signal };
+  }
+
+  private isOpCancelled(opId: number, signal: AbortSignal): boolean {
+    return opId !== this.opSeq || signal.aborted;
   }
 
   public isConnected(): boolean {
@@ -132,43 +175,91 @@ export class MultiplayerClient {
     return !!this.room && !!this.roomState && this.room.sessionId === this.roomState.hostId;
   }
 
-  public async createRoom(mode: MultiplayerMode, arenaId: ArenaId, name: string, skinId: string): Promise<RoomSnapshot> {
-    await this.leaveRoom();
+  public async createRoom(
+    mode: MultiplayerMode,
+    arenaId: ArenaId,
+    name: string,
+    skinId: string,
+    externalSignal?: AbortSignal
+  ): Promise<RoomSnapshot> {
+    this.leaveRoomImmediate();
+    const { opId, signal } = this.beginConnectOp(externalSignal);
     const { ws } = getServerEndpoints();
     const client = new Client(ws);
-    const room = await client.create('physics', { mode, arenaId, name, skinId });
+    const room = await client.create('physics', { mode, arenaId, name, skinId, playerId: this.playerId });
+    if (this.isOpCancelled(opId, signal)) {
+      void room.leave(true).catch(() => {});
+      throw new DOMException('Cancelled', 'AbortError');
+    }
     this.attachRoom(room);
     return this.roomState!;
   }
 
-  public async quickMatch(mode: MultiplayerMode, arenaId: ArenaId, name: string, skinId: string): Promise<RoomSnapshot> {
-    await this.leaveRoom();
+  public async quickMatch(
+    mode: MultiplayerMode,
+    arenaId: ArenaId,
+    name: string,
+    skinId: string,
+    externalSignal?: AbortSignal
+  ): Promise<RoomSnapshot> {
+    this.leaveRoomImmediate();
+    const { opId, signal } = this.beginConnectOp(externalSignal);
     const { ws } = getServerEndpoints();
     const client = new Client(ws);
-    const room = await client.joinOrCreate('physics', { mode, arenaId, name, skinId });
+    const room = await client.joinOrCreate('physics', { mode, arenaId, name, skinId, playerId: this.playerId });
+    if (this.isOpCancelled(opId, signal)) {
+      void room.leave(true).catch(() => {});
+      throw new DOMException('Cancelled', 'AbortError');
+    }
     this.attachRoom(room);
     return this.roomState!;
   }
 
-  public async joinByCode(code: string, name: string, skinId: string): Promise<RoomSnapshot> {
-    await this.leaveRoom();
+  public async joinByCode(
+    code: string,
+    name: string,
+    skinId: string,
+    externalSignal?: AbortSignal
+  ): Promise<RoomSnapshot> {
+    this.leaveRoomImmediate();
     const clean = code.trim().toUpperCase().replace(/^SNAP-/, '').replace(/[^A-Z0-9]/g, '');
     if (!clean) throw new Error('Enter a valid 6-character room code');
+    const { opId, signal } = this.beginConnectOp(externalSignal);
     const { ws, http } = getServerEndpoints();
-    const res = await fetch(`${http}/api/room/${encodeURIComponent(clean)}`);
+    const res = await fetch(`${http}/api/room/${encodeURIComponent(clean)}`, { signal });
+    if (this.isOpCancelled(opId, signal)) {
+      throw new DOMException('Cancelled', 'AbortError');
+    }
     if (!res.ok) throw new Error('Room not found or expired');
     const { roomId } = (await res.json()) as { roomId: string };
+    if (this.isOpCancelled(opId, signal)) {
+      throw new DOMException('Cancelled', 'AbortError');
+    }
     const client = new Client(ws);
-    const room = await client.joinById(roomId, { name, skinId });
+    const room = await client.joinById(roomId, { name, skinId, playerId: this.playerId });
+    if (this.isOpCancelled(opId, signal)) {
+      void room.leave(true).catch(() => {});
+      throw new DOMException('Cancelled', 'AbortError');
+    }
     this.attachRoom(room);
     return this.roomState!;
   }
 
-  public async joinByRoomId(roomId: string, name: string, skinId: string): Promise<RoomSnapshot> {
-    await this.leaveRoom();
+  public async joinByRoomId(
+    roomId: string,
+    name: string,
+    skinId: string,
+    externalSignal?: AbortSignal
+  ): Promise<RoomSnapshot> {
+    this.leaveRoomImmediate();
+    const { opId, signal } = this.beginConnectOp(externalSignal);
     const { ws } = getServerEndpoints();
     const client = new Client(ws);
-    const room = await client.joinById(roomId, { name, skinId });
+    const room = await client.joinById(roomId, { name, skinId, playerId: this.playerId });
+    if (this.isOpCancelled(opId, signal)) {
+      void room.leave(true).catch(() => {});
+      throw new DOMException('Cancelled', 'AbortError');
+    }
     this.attachRoom(room);
     return this.roomState!;
   }
@@ -185,14 +276,20 @@ export class MultiplayerClient {
       this.callbacks.onRoomState?.(state);
     });
     room.onMessage('match:started', (data) => {
+      this.lastEndedMatchId = null;
       this.callbacks.onMatchStarted?.(data);
     });
     room.onMessage('match:lobby', () => {
+      this.lastEndedMatchId = null;
       this.callbacks.onMatchLobby?.();
     });
-    room.onMessage('match:ended', (data: MatchEndedData) => {
+    const handleEnded = (data: MatchEndedData) => {
+      if (data?.matchId && this.lastEndedMatchId === data.matchId) return;
+      if (data?.matchId) this.lastEndedMatchId = data.matchId;
       this.callbacks.onMatchEnded?.(data);
-    });
+    };
+    room.onMessage('match:victory', handleEnded);
+    room.onMessage('match:ended', handleEnded);
     room.onMessage('player:sync', (p: RemotePlayerState) => {
       if (this.roomState && this.roomState.players[p.sessionId]) {
         this.roomState.players[p.sessionId] = p;
@@ -271,18 +368,20 @@ export class MultiplayerClient {
     this.room?.send('fx:event', ev);
   }
 
-  public async leaveRoom(): Promise<void> {
+  public leaveRoomImmediate(): void {
+    this.cancelPendingOperations();
     this.voice.detach();
-    if (!this.room) return;
     const r = this.room;
     this.room = null;
     this.roomState = null;
     this.sdk.leftRoom();
-    try {
-      await r.leave(true);
-    } catch {
-      // Ignore
-    }
     this.callbacks.onRoomState?.(null);
+    if (r) {
+      void r.leave(true).catch(() => {});
+    }
+  }
+
+  public async leaveRoom(): Promise<void> {
+    this.leaveRoomImmediate();
   }
 }

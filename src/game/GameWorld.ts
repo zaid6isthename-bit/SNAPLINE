@@ -119,6 +119,7 @@ export class GameWorld {
   private mpVictoryWinnerId: string | null = null;
   private mpVictoryTimer = 0;
   private mpVictoryFxAccum = 0;
+  private mpMatchEnded = false;
 
   // Input & targeting state
   private readonly keysDown = new Set<string>();
@@ -659,6 +660,7 @@ export class GameWorld {
     this.mpVictoryWinnerId = null;
     this.mpVictoryTimer = 0;
     this.mpVictoryFxAccum = 0;
+    this.mpMatchEnded = false;
     this.mode = mpMode === 'COOP_CHAOS' ? 'survival' : 'sandbox';
     this.activePuzzle = null;
 
@@ -810,8 +812,12 @@ export class GameWorld {
   }
 
   public onMatchEnded(data: MatchEndedData): void {
+    if (this.mpMatchEnded) return;
+    this.mpMatchEnded = true;
     this.mpVictoryWinnerId = data.winnerId;
-    this.mpVictoryTimer = 0;
+    this.mpVictoryTimer = data.serverTimestamp
+      ? Math.max(0, (Date.now() - data.serverTimestamp) / 1000)
+      : 0;
     this.mpVictoryFxAccum = 0;
     this.isSpectating = false;
     this.selectedSourceId = null;
@@ -987,7 +993,7 @@ export class GameWorld {
   }
 
   public triggerSnapTether(all = false): void {
-    if (this.phase !== 'playing') return;
+    if (this.phase !== 'playing' || this.isSpectating || this.mpMatchEnded) return;
     if (all) {
       this.tethers.removeAllPlayerTethers();
       this.emitHud();
@@ -1006,7 +1012,7 @@ export class GameWorld {
   }
 
   public triggerDodge(): void {
-    if (this.phase !== 'playing') return;
+    if (this.phase !== 'playing' || this.isSpectating || this.mpMatchEnded) return;
     const player = this.entities.player;
     if (!player || player.destroyed) return;
     if ((player.dodgeCooldown ?? 0) > 0) return;
@@ -1383,6 +1389,7 @@ export class GameWorld {
 
   /** Camera-relative WASD / touch / gamepad left-stick input mapped onto the world X/Z plane. */
   private getMoveWorldVector(): { x: number; z: number } {
+    if (this.isSpectating || this.mpMatchEnded) return { x: 0, z: 0 };
     let sx = this.touchMoveX;
     let sy = this.touchMoveY;
     if (this.gamepad.connected && !this.sandboxPadFocus) {

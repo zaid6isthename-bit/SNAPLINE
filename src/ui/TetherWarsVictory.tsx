@@ -31,7 +31,11 @@ export function TetherWarsVictory({ manager, data }: TetherWarsVictoryProps) {
           <div className="flex items-center justify-center gap-2.5">
             <Trophy className="h-6 w-6 sm:h-7 sm:w-7 text-[#FFB020]" />
             <h2 className="font-arcade text-3xl sm:text-5xl font-black italic uppercase tracking-wider text-[#F4F1EA]">
-              {iWon ? 'VICTORY!' : `${winner?.name ?? 'PLAYER'} WINS!`}
+              {data.isDraw
+                ? 'DRAW MATCH!'
+                : iWon
+                  ? 'VICTORY!'
+                  : `${winner?.name ?? data.winnerUsername ?? 'PLAYER'} WINS!`}
             </h2>
             <Trophy className="h-6 w-6 sm:h-7 sm:w-7 text-[#FFB020]" />
           </div>

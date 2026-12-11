@@ -47,6 +47,19 @@ export function HUD({ manager, hud, save, lobby }: HudProps) {
     setIsTouch(mq.matches || 'ontouchstart' in window);
   }, []);
 
+  useEffect(() => {
+    if (!hud.spectating) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+        manager.cycleSpectateTarget(-1);
+      } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+        manager.cycleSpectateTarget(1);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [hud.spectating, manager]);
+
   const isPad = hud.inputDevice === 'gamepad';
   const [voice, setVoice] = useState<VoiceSnapshot>(() => manager.mp.voice.getSnapshot());
   useEffect(() => {
@@ -434,10 +447,10 @@ export function HUD({ manager, hud, save, lobby }: HudProps) {
             </button>
             <div className="text-center min-w-[160px]">
               <div className="font-mono-num text-[9px] font-extrabold uppercase tracking-widest text-[#F23E5C]">
-                ELIMINATED · SPECTATING
+                SPECTATING · ALIVE: {aliveMpCount}
               </div>
               <div className="font-arcade text-lg font-black uppercase tracking-wider text-[#F4F1EA]">
-                {hud.spectatingName ?? 'ARENA'}
+                {hud.spectatingName ?? 'ARENA OVERVIEW'}
               </div>
             </div>
             <button

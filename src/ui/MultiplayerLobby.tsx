@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Crown, Flame, Mic, MicOff, Play, Swords, Users, Volume2, VolumeX, X } from 'lucide-react';
 import { ARENA_ORDER, ARENAS } from '@/config/arenas';
 import { PLAYER_SKINS } from '@/config/constants';
 import type { GameManager } from '@/core/GameManager';
 import type { ArenaId, SaveData } from '@/core/types';
 import type { MultiplayerMode, RoomSnapshot } from '@/multiplayer/MultiplayerClient';
+import { MultiplayerDialogController } from '@/multiplayer/MultiplayerDialogController';
 import type { VoiceSnapshot } from '@/multiplayer/VoiceChatManager';
 
 interface MultiplayerLobbyProps {
@@ -23,9 +24,19 @@ export function MultiplayerLobby({ manager, save, lobby, onClose }: MultiplayerL
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [voice, setVoice] = useState<VoiceSnapshot>(() => manager.mp.voice.getSnapshot());
+  const dialogCtrlRef = useRef<MultiplayerDialogController | null>(null);
+  if (!dialogCtrlRef.current) {
+    dialogCtrlRef.current = new MultiplayerDialogController();
+  }
 
   useEffect(() => {
-    return manager.mp.voice.subscribe(setVoice);
+    const ctrl = dialogCtrlRef.current!;
+    ctrl.openDialog();
+    const unsubVoice = manager.mp.voice.subscribe(setVoice);
+    return () => {
+      ctrl.resetDialogState();
+      unsubVoice();
+    };
   }, [manager]);
 
   const myId = manager.mp.getSessionId();
@@ -35,39 +46,54 @@ export function MultiplayerLobby({ manager, save, lobby, onClose }: MultiplayerL
     ? Object.values(lobby.players).sort((a, b) => a.slot - b.slot)
     : [];
 
+  const isAbortError = (err: unknown): boolean =>
+    err instanceof DOMException && err.name === 'AbortError';
+
   const handleCreate = async () => {
+    const ctrl = dialogCtrlRef.current!;
+    if (ctrl.getIsClosing()) return;
+    const { opId, signal } = ctrl.beginOperation();
     setBusy(true);
     setError(null);
     try {
-      await manager.mp.createRoom(selectedMode, selectedArena, playerName, save.selectedSkin);
-    } catch {
-      setError('Could not connect to multiplayer server (ws://localhost:2567). Start the server in server/ first.');
+      await manager.mp.createRoom(selectedMode, selectedArena, playerName, save.selectedSkin, signal);
+    } catch (e) {
+      if (isAbortError(e) || ctrl.isStale(opId, signal)) return;
+      setError('Could not connect to multiplayer server. Please try again.');
     } finally {
-      setBusy(false);
+      if (!ctrl.isStale(opId, signal)) setBusy(false);
     }
   };
 
   const handleQuick = async () => {
+    const ctrl = dialogCtrlRef.current!;
+    if (ctrl.getIsClosing()) return;
+    const { opId, signal } = ctrl.beginOperation();
     setBusy(true);
     setError(null);
     try {
-      await manager.mp.quickMatch(selectedMode, selectedArena, playerName, save.selectedSkin);
-    } catch {
-      setError('Could not connect to multiplayer server (ws://localhost:2567). Start the server in server/ first.');
+      await manager.mp.quickMatch(selectedMode, selectedArena, playerName, save.selectedSkin, signal);
+    } catch (e) {
+      if (isAbortError(e) || ctrl.isStale(opId, signal)) return;
+      setError('Could not connect to multiplayer server. Please try again.');
     } finally {
-      setBusy(false);
+      if (!ctrl.isStale(opId, signal)) setBusy(false);
     }
   };
 
   const handleJoinCode = async () => {
+    const ctrl = dialogCtrlRef.current!;
+    if (ctrl.getIsClosing()) return;
+    const { opId, signal } = ctrl.beginOperation();
     setBusy(true);
     setError(null);
     try {
-      await manager.mp.joinByCode(joinCode, playerName, save.selectedSkin);
+      await manager.mp.joinByCode(joinCode, playerName, save.selectedSkin, signal);
     } catch (e) {
+      if (isAbortError(e) || ctrl.isStale(opId, signal)) return;
       setError(e instanceof Error ? e.message : 'Room not found or server offline.');
     } finally {
-      setBusy(false);
+      if (!ctrl.isStale(opId, signal)) setBusy(false);
     }
   };
 
@@ -79,8 +105,20 @@ export function MultiplayerLobby({ manager, save, lobby, onClose }: MultiplayerL
     window.setTimeout(() => setCopied(false), 1600);
   };
 
-  const handleLeave = async () => {
-    await manager.mp.leaveRoom();
+  const handleLeave = () => {
+    dialogCtrlRef.current?.cancelMatchmaking(() => manager.mp.leaveRoomImmediate());
+    setBusy(false);
+  };
+
+  const handleCancelDialog = () => {
+    setBusy(false);
+    dialogCtrlRef.current?.cancelDialog(onClose, () => {
+      if (lobby) {
+        manager.mp.leaveRoomImmediate();
+      } else {
+        manager.mp.cancelPendingOperations();
+      }
+    });
   };
 
   return (
@@ -99,17 +137,23 @@ export function MultiplayerLobby({ manager, save, lobby, onClose }: MultiplayerL
               2–4 PLAYERS
             </span>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              if (!lobby) onClose();
-              else void handleLeave().then(onClose);
-            }}
-            className="btn-arcade btn-steel flex h-9 w-9 items-center justify-center"
-            aria-label="Close"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleCancelDialog}
+              className="btn-arcade btn-steel px-3 py-1.5 text-xs font-black uppercase"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleCancelDialog}
+              className="btn-arcade btn-steel flex h-9 w-9 items-center justify-center"
+              aria-label="Close"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         <div className="overflow-y-auto p-4 sm:p-5 space-y-4">
