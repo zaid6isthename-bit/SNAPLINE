@@ -24,7 +24,7 @@ export class WaveManager {
         wave: 1,
         banner: 'WAVE 1 · FIRST SNAP',
         enemies: ['grunt', 'grunt', 'grunt'],
-        bonusObjects: [],
+        bonusObjects: ['barrel', 'crate'],
         activateExtraHazards: false,
       };
     }
@@ -43,8 +43,8 @@ export class WaveManager {
       return {
         wave: 3,
         banner: 'WAVE 3 · HEAVY TANK',
-        enemies: ['tank', 'grunt', 'grunt', 'runner'],
-        bonusObjects: ['tnt', 'barrel', 'rocket'],
+        enemies: ['tank', 'grunt', 'grunt', 'runner', 'runner'],
+        bonusObjects: ['tnt', 'barrel', 'rocket', 'crate'],
         activateExtraHazards: false,
       };
     }
@@ -53,8 +53,8 @@ export class WaveManager {
       return {
         wave: 4,
         banner: 'WAVE 4 · AIRBORNE & HAZARDS',
-        enemies: ['drone', 'drone', 'grunt', 'runner', 'tank'],
-        bonusObjects: ['barrel', 'bowling_ball', 'balloon', 'ice_block'],
+        enemies: ['drone', 'drone', 'grunt', 'runner', 'tank', 'runner'],
+        bonusObjects: ['barrel', 'bowling_ball', 'balloon', 'ice_block', 'tnt'],
         activateExtraHazards: true,
       };
     }
@@ -63,17 +63,24 @@ export class WaveManager {
       return {
         wave: 5,
         banner: 'WAVE 5 · VOLATILE CHALLENGE',
-        enemies: ['bomber', 'bomber', 'tank', 'drone', 'runner', 'grunt'],
-        bonusObjects: ['tnt', 'barrel', 'barrel', 'rocket'],
+        enemies: ['bomber', 'bomber', 'tank', 'drone', 'runner', 'runner', 'grunt'],
+        bonusObjects: ['tnt', 'barrel', 'barrel', 'rocket', 'bowling_ball', 'crate'],
         activateExtraHazards: true,
       };
     }
 
-    // Wave 6+: Procedurally composed tactical combinations (capped for smooth 60 FPS)
-    const totalEnemies = Math.min(12, 5 + Math.floor(w * 0.85));
+    // Wave 6+: Escalating bots & parts wave by wave (capped for smooth 60 FPS)
+    const totalEnemies = Math.min(14, 5 + Math.floor(w * 0.9));
     const enemies: EnemyKind[] = [];
     const archetypes: EnemyKind[] = ['grunt', 'runner', 'drone', 'tank', 'bomber'];
-    const weights = [0.28, 0.24, 0.18, 0.16, 0.14];
+    const eliteShift = Math.min(0.18, (w - 5) * 0.02);
+    const weights = [
+      Math.max(0.1, 0.28 - eliteShift),
+      0.24,
+      0.18 + eliteShift * 0.35,
+      0.16 + eliteShift * 0.35,
+      0.14 + eliteShift * 0.3,
+    ];
 
     for (let i = 0; i < totalEnemies; i++) {
       let r = Math.random();
@@ -90,7 +97,7 @@ export class WaveManager {
 
     const bonusObjects: ObjectKind[] = ['barrel'];
     if (w % 2 === 0) bonusObjects.push('tnt');
-    const extras = 2 + (w % 2);
+    const extras = Math.min(6, 2 + Math.floor(w / 2));
     for (let i = 0; i < extras; i++) {
       const pick = dropPool[Math.floor(Math.random() * dropPool.length)] ?? 'crate';
       bonusObjects.push(pick);

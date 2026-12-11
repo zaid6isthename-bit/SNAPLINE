@@ -1,27 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ChevronUp,
   Mic,
   MicOff,
   Pause,
   RotateCcw,
-  Shield,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import type { GameManager } from '@/core/GameManager';
-import type { EnemyKind, HudSnapshot, ObjectKind, PadNavAction, SaveData } from '@/core/types';
+import type { HudSnapshot, SaveData } from '@/core/types';
 import type { VoiceSnapshot } from '@/multiplayer/VoiceChatManager';
-import { ENEMY_SPECS, OBJECT_SPECS } from '@/physics/PhysicsMaterials';
 import { TETHER_ORDER, TETHER_TYPES } from '@/tether/TetherTypes';
 import {
   IconBotHead,
   IconCutters,
   IconDash,
-  IconDetonator,
   IconGamepad,
   IconHook,
   TetherIcon,
@@ -34,27 +29,8 @@ interface HudProps {
   save: SaveData;
 }
 
-const SANDBOX_OBJECTS: ObjectKind[] = [
-  'barrel',
-  'tnt',
-  'crate',
-  'bowling_ball',
-  'metal_block',
-  'rubber_ball',
-  'ice_block',
-  'balloon',
-  'rocket',
-  'wrecking_ball',
-  'shield_block',
-  'pylon',
-];
-
-const SANDBOX_ENEMIES: EnemyKind[] = ['grunt', 'runner', 'drone', 'tank', 'bomber'];
-
 export function HUD({ manager, hud, save }: HudProps) {
   const [isTouch, setIsTouch] = useState(false);
-  const [sandboxOpen, setSandboxOpen] = useState(true);
-  const [sandboxIdx, setSandboxIdx] = useState(0);
   const joyRef = useRef<{ active: boolean; id: number; ox: number; oy: number }>({
     active: false,
     id: -1,
@@ -67,33 +43,6 @@ export function HUD({ manager, hud, save }: HudProps) {
     const mq = window.matchMedia('(pointer: coarse)');
     setIsTouch(mq.matches || 'ontouchstart' in window);
   }, []);
-
-  // Sandbox dock controller navigation when focused with L3
-  const sandboxIdxRef = useRef(sandboxIdx);
-  sandboxIdxRef.current = sandboxIdx;
-  useEffect(() => {
-    if (hud.mode !== 'sandbox' || !hud.sandboxPadFocus) return;
-    setSandboxOpen(true);
-    const total = SANDBOX_OBJECTS.length + SANDBOX_ENEMIES.length + 2; // + Boom + GodMode
-    return manager.bus.on('padNav', (act: PadNavAction) => {
-      const idx = sandboxIdxRef.current;
-      if (act === 'right') setSandboxIdx((idx + 1) % total);
-      else if (act === 'left') setSandboxIdx((idx - 1 + total) % total);
-      else if (act === 'down') setSandboxIdx((idx + 2) % total);
-      else if (act === 'up') setSandboxIdx((idx - 2 + total) % total);
-      else if (act === 'confirm') {
-        if (idx < SANDBOX_OBJECTS.length) {
-          manager.spawnSandboxObject(SANDBOX_OBJECTS[idx]);
-        } else if (idx < SANDBOX_OBJECTS.length + SANDBOX_ENEMIES.length) {
-          manager.spawnSandboxEnemy(SANDBOX_ENEMIES[idx - SANDBOX_OBJECTS.length]);
-        } else if (idx === total - 2) {
-          manager.detonateAllSandbox();
-        } else {
-          manager.toggleSandboxInvincible();
-        }
-      }
-    });
-  }, [manager, hud.mode, hud.sandboxPadFocus]);
 
   const isPad = hud.inputDevice === 'gamepad';
   const [voice, setVoice] = useState<VoiceSnapshot>(() => manager.mp.voice.getSnapshot());
@@ -153,8 +102,6 @@ export function HUD({ manager, hud, save }: HudProps) {
     manager.setTouchMove(0, 0);
   };
 
-  const totalSandboxItems = SANDBOX_OBJECTS.length + SANDBOX_ENEMIES.length + 2;
-
   return (
     <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-2.5 sm:p-4 landscape-compact-pad">
       {/* TOP ROW — Three clean, non-colliding clusters */}
@@ -198,9 +145,12 @@ export function HUD({ manager, hud, save }: HudProps) {
 
           {hud.mode === 'sandbox' && (
             <div className="plate-steel skew-hud flex items-stretch overflow-hidden">
-              <div className="flex items-center justify-center border-r-2 border-[#090D16] bg-[#B86BFF] px-2.5 py-1.5">
-                <span className="unskew-hud font-arcade text-sm sm:text-base font-black uppercase leading-none text-[#110620]">
+              <div className="flex flex-col items-center justify-center border-r-2 border-[#090D16] bg-[#B86BFF] px-2.5 py-1">
+                <span className="unskew-hud font-mono-num text-[8px] font-extrabold leading-none text-[#110620]">
                   LAB
+                </span>
+                <span className="unskew-hud font-arcade text-xl sm:text-2xl font-black leading-none text-[#110620]">
+                  W{String(hud.wave).padStart(2, '0')}
                 </span>
               </div>
               <div className="unskew-hud flex items-center gap-1.5 px-2.5 py-1">
@@ -372,114 +322,6 @@ export function HUD({ manager, hud, save }: HudProps) {
           </div>
         )}
       </div>
-
-      {/* SANDBOX PARTS LOCKER (right edge, only in Sandbox mode) */}
-      {hud.mode === 'sandbox' && (
-        <div
-          className={`pointer-events-auto self-end my-auto plate-steel overflow-hidden w-[166px] sm:w-[196px] ${
-            hud.sandboxPadFocus ? 'pad-focus' : ''
-          }`}
-        >
-          <div className="hazard-stripe h-1.5 w-full border-b border-[#090D16]" />
-          <button
-            type="button"
-            onClick={() => setSandboxOpen(!sandboxOpen)}
-            className="flex w-full items-center justify-between border-b-2 border-[#090D16] bg-[#141B26] px-2.5 py-1.5 font-arcade text-sm font-black uppercase tracking-wider text-[#FFB020] cursor-pointer"
-          >
-            <span className="inline-flex items-center gap-1.5">
-              <span>Parts Rack</span>
-              {isPad && <PadGlyph button="L3" brand={brand} size="xs" />}
-            </span>
-            {sandboxOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-          </button>
-
-          {sandboxOpen && (
-            <div className="p-2 space-y-2">
-              <div className="grid grid-cols-2 gap-1">
-                {SANDBOX_OBJECTS.map((k, i) => {
-                  const spec = OBJECT_SPECS[k];
-                  const focused = isPad && hud.sandboxPadFocus && sandboxIdx === i;
-                  return (
-                    <button
-                      key={k}
-                      type="button"
-                      onClick={() => manager.spawnSandboxObject(k)}
-                      className={`flex items-center gap-1.5 rounded-[3px] border-[1.5px] border-[#090D16] bg-[#253044] hover:bg-[#33425C] active:translate-y-0.5 px-1.5 py-1 font-arcade text-xs font-extrabold uppercase text-[#F4F1EA] cursor-pointer ${
-                        focused ? 'pad-focus' : ''
-                      }`}
-                    >
-                      <span
-                        className="h-2.5 w-1.5 shrink-0 rounded-[1px] border border-[#090D16]"
-                        style={{ backgroundColor: spec.color }}
-                      />
-                      <span className="truncate">{spec.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="border-t-2 border-[#090D16] pt-1.5">
-                <div className="mb-1 font-mono-num text-[9px] font-bold uppercase tracking-wider text-[#F23E5C]">
-                  // Bots
-                </div>
-                <div className="grid grid-cols-2 gap-1">
-                  {SANDBOX_ENEMIES.map((k, i) => {
-                    const spec = ENEMY_SPECS[k];
-                    const focused =
-                      isPad && hud.sandboxPadFocus && sandboxIdx === SANDBOX_OBJECTS.length + i;
-                    return (
-                      <button
-                        key={k}
-                        type="button"
-                        onClick={() => manager.spawnSandboxEnemy(k)}
-                        className={`flex items-center gap-1.5 rounded-[3px] border-[1.5px] border-[#090D16] bg-[#361C28] hover:bg-[#4E2638] active:translate-y-0.5 px-1.5 py-1 font-arcade text-xs font-extrabold uppercase text-[#FFE8EC] cursor-pointer ${
-                          focused ? 'pad-focus' : ''
-                        }`}
-                      >
-                        <span
-                          className="h-2.5 w-1.5 shrink-0 rounded-[1px] border border-[#090D16]"
-                          style={{ backgroundColor: spec.color }}
-                        />
-                        <span className="truncate">{spec.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="flex gap-1.5 pt-0.5">
-                <button
-                  type="button"
-                  onClick={() => manager.detonateAllSandbox()}
-                  className={`btn-arcade btn-coral flex flex-1 items-center justify-center gap-1 py-1 text-sm font-black ${
-                    isPad && hud.sandboxPadFocus && sandboxIdx === totalSandboxItems - 2
-                      ? 'pad-focus'
-                      : ''
-                  }`}
-                >
-                  <IconDetonator className="h-3.5 w-3.5" />
-                  <span>Boom</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => manager.toggleSandboxInvincible()}
-                  className={`btn-arcade flex items-center justify-center px-2.5 py-1 ${
-                    hud.sandboxInvincible ? 'btn-cyan' : 'btn-steel text-[#9AA6BA]'
-                  } ${
-                    isPad && hud.sandboxPadFocus && sandboxIdx === totalSandboxItems - 1
-                      ? 'pad-focus'
-                      : ''
-                  }`}
-                  title="Toggle God Mode"
-                  aria-label="Toggle God Mode"
-                >
-                  <Shield className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
 
       {/* BOTTOM ROW */}
       <div className="flex items-end justify-between gap-1.5 sm:gap-3">

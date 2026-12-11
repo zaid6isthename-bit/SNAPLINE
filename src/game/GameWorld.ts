@@ -625,12 +625,9 @@ export class GameWorld {
           this.tutorialHintB = ball.id;
         }
       } else {
-        // Sandbox: a couple of friendly target bots + extra fun props
-        this.entities.createObject('rocket', -9, -12, this.simTime);
-        this.entities.createObject('ice_block', 8.75, 11.25, this.simTime);
-        this.entities.createEnemy('grunt', -2, -7, this.simTime, 4);
-        this.entities.createEnemy('grunt', 4, -6.75, this.simTime, 5.5);
-        this.showWaveBanner('SANDBOX LAB · ALL TETHERS UNLOCKED', 2.2);
+        // Sandbox: all tethers unlocked with escalating wave-wise bots & parts
+        this.spawnNextWave();
+        this.showWaveBanner('SANDBOX LAB · WAVE 1', 2.2);
       }
     }
 
@@ -1133,7 +1130,7 @@ export class GameWorld {
 
     // Replenish dynamic objects cleanly without exceeding smooth performance cap
     const currentObjs = this.entities.getDynamicObjectCount();
-    const maxObjs = 18;
+    const maxObjs = 22;
     let added = 0;
     for (const kind of plan.bonusObjects) {
       if (currentObjs + added >= maxObjs) break;
@@ -2562,7 +2559,7 @@ export class GameWorld {
   }
 
   private updateModeProgression(realDt: number): void {
-    if (this.mode === 'survival') {
+    if (this.mode === 'survival' || this.mode === 'sandbox') {
       if (this.entities.getEnemyCount() > 0) return;
       if (this.waveIntermission <= 0) {
         const waveBonus = this.score.addWaveBonus(this.waves.currentWave);
