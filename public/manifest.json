@@ -1,0 +1,9 @@
+{
+  "name": "SNAPLINE",
+  "short_name": "SNAPLINE",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0B101B",
+  "theme_color": "#0B101B"
+}

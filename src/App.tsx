@@ -6,6 +6,7 @@ import type { RoomSnapshot } from '@/multiplayer/MultiplayerClient';
 import { HUD } from '@/ui/HUD';
 import { LoadingGate } from '@/ui/LoadingGate';
 import { MainMenu } from '@/ui/MainMenu';
+import { enterFullscreenAndLockLandscape, MobileLandscapeGuard } from '@/ui/MobileLandscapeGuard';
 import { PauseMenu } from '@/ui/PauseMenu';
 import { ResultsUI } from '@/ui/ResultsUI';
 
@@ -43,25 +44,15 @@ export function App() {
     setSave(gm.save.getData());
     setManager(gm);
 
-    const requestFullscreen = () => {
-      if (document.fullscreenElement) return;
-      const root = document.documentElement as HTMLElement & {
-        webkitRequestFullscreen?: () => Promise<void> | void;
-      };
-      if (root.requestFullscreen) {
-        void root.requestFullscreen().catch(() => {});
-      } else if (root.webkitRequestFullscreen) {
-        try {
-          void root.webkitRequestFullscreen();
-        } catch {
-          // Ignore fullscreen restrictions
-        }
-      }
-    };
+    const isTouchMobile =
+      (window.matchMedia?.('(pointer: coarse)').matches ?? false) ||
+      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
 
-    // Attempt fullscreen immediately on load, and on first user gesture if browser blocks unprompted fullscreen
-    requestFullscreen();
-    const onFirstGesture = () => requestFullscreen();
+    // Attempt fullscreen (and landscape lock on mobile) immediately on load, and on first user gesture
+    void enterFullscreenAndLockLandscape(isTouchMobile);
+    const onFirstGesture = () => {
+      void enterFullscreenAndLockLandscape(isTouchMobile);
+    };
     window.addEventListener('pointerdown', onFirstGesture, { once: true, passive: true });
     window.addEventListener('keydown', onFirstGesture, { once: true, passive: true });
 
@@ -123,6 +114,7 @@ export function App() {
         <ResultsUI manager={manager} result={result} input={input} />
       )}
       <LoadingGate phase={gatePhase} />
+      <MobileLandscapeGuard />
     </div>
   );
 }
