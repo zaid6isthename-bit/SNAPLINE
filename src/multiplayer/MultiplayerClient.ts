@@ -1,5 +1,6 @@
 import { Client, type Room } from '@colyseus/sdk';
 import type { ArenaId } from '@/core/types';
+import { VoiceChatManager } from '@/multiplayer/VoiceChatManager';
 import type { CrazyGamesAdapter } from '@/platform/CrazyGamesAdapter';
 
 export type MultiplayerMode = 'COOP_CHAOS' | 'TETHER_WARS';
@@ -11,6 +12,7 @@ export interface RemotePlayerState {
   slot: number;
   ready: boolean;
   isHost: boolean;
+  micEnabled?: boolean;
   x: number;
   y: number;
   z: number;
@@ -85,6 +87,7 @@ function getServerEndpoints(): { ws: string; http: string } {
 export class MultiplayerClient {
   private readonly sdk: CrazyGamesAdapter;
   private readonly callbacks: MultiplayerCallbacks;
+  public readonly voice = new VoiceChatManager();
   private room: Room | null = null;
   private roomState: RoomSnapshot | null = null;
 
@@ -152,10 +155,13 @@ export class MultiplayerClient {
 
   private attachRoom(room: Room): void {
     this.room = room;
+    this.voice.setDisabledByPlatform(this.sdk.isChatDisabled());
+    this.voice.attach(room, room.sessionId);
     room.onMessage('room:state', (state: RoomSnapshot) => {
       this.roomState = state;
       const count = Object.keys(state.players).length;
       this.sdk.updateRoom(state.roomId, state.status === 'lobby' && count < state.maxPlayers, state.roomCode);
+      this.voice.syncPeers(Object.keys(state.players));
       this.callbacks.onRoomState?.(state);
     });
     room.onMessage('match:started', (data) => {
@@ -180,6 +186,7 @@ export class MultiplayerClient {
       this.callbacks.onFxEvent?.(ev);
     });
     room.onLeave(() => {
+      this.voice.detach();
       this.room = null;
       this.roomState = null;
       this.sdk.leftRoom();
@@ -238,6 +245,7 @@ export class MultiplayerClient {
   }
 
   public async leaveRoom(): Promise<void> {
+    this.voice.detach();
     if (!this.room) return;
     const r = this.room;
     this.room = null;

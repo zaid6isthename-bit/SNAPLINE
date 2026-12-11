@@ -4,6 +4,8 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Mic,
+  MicOff,
   Pause,
   RotateCcw,
   Shield,
@@ -12,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { GameManager } from '@/core/GameManager';
 import type { EnemyKind, HudSnapshot, ObjectKind, PadNavAction, SaveData } from '@/core/types';
+import type { VoiceSnapshot } from '@/multiplayer/VoiceChatManager';
 import { ENEMY_SPECS, OBJECT_SPECS } from '@/physics/PhysicsMaterials';
 import { TETHER_ORDER, TETHER_TYPES } from '@/tether/TetherTypes';
 import {
@@ -93,6 +96,11 @@ export function HUD({ manager, hud, save }: HudProps) {
   }, [manager, hud.mode, hud.sandboxPadFocus]);
 
   const isPad = hud.inputDevice === 'gamepad';
+  const [voice, setVoice] = useState<VoiceSnapshot>(() => manager.mp.voice.getSnapshot());
+  useEffect(() => {
+    return manager.mp.voice.subscribe(setVoice);
+  }, [manager]);
+  const isMultiplayer = manager.mp.isConnected();
   const brand = hud.gamepadBrand;
   const isGod = hud.mode === 'sandbox' && hud.sandboxInvincible;
   const hpRatio = isGod ? 1 : Math.max(0, Math.min(1, hud.playerHp / Math.max(1, hud.playerMaxHp)));
@@ -248,6 +256,30 @@ export function HUD({ manager, hud, save }: HudProps) {
             >
               <IconGamepad className="h-4 w-4" />
             </div>
+          )}
+          {isMultiplayer && (
+            <button
+              type="button"
+              disabled={voice.busy || voice.disabledByPlatform || !voice.supported}
+              onClick={() => void manager.mp.voice.toggleMic()}
+              className={`btn-arcade flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center ${
+                voice.micEnabled ? 'btn-emerald' : 'btn-steel'
+              }`}
+              title={
+                voice.disabledByPlatform
+                  ? 'Voice Chat Disabled'
+                  : voice.micEnabled
+                    ? 'Mute Mic'
+                    : 'Unmute Mic'
+              }
+              aria-label={voice.micEnabled ? 'Mute Mic' : 'Unmute Mic'}
+            >
+              {voice.micEnabled ? (
+                <Mic className="h-4 w-4 text-[#090D16]" />
+              ) : (
+                <MicOff className="h-4 w-4 text-[#F23E5C]" />
+              )}
+            </button>
           )}
           <button
             type="button"

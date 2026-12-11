@@ -22,6 +22,13 @@ interface CrazyGamesSDKv3 {
     }) => void;
     leftRoom?: () => void;
     addJoinRoomListener?: (callback: (params: Record<string, string>) => void) => void;
+    settings?: {
+      disableChat?: boolean;
+      muteAudio?: boolean;
+    };
+    addSettingsChangeListener?: (
+      callback: (settings: { disableChat?: boolean; muteAudio?: boolean }) => void
+    ) => void;
   };
   user?: {
     getUser?: () => Promise<{ username?: string } | null>;
@@ -131,6 +138,24 @@ export class CrazyGamesAdapter {
   public leftRoom(): void {
     try {
       this.sdk?.game?.leftRoom?.();
+    } catch {
+      // Ignore SDK runtime errors
+    }
+  }
+
+  public isChatDisabled(): boolean {
+    try {
+      return !!this.sdk?.game?.settings?.disableChat;
+    } catch {
+      return false;
+    }
+  }
+
+  public addSettingsChangeListener(
+    cb: (settings: { disableChat?: boolean; muteAudio?: boolean }) => void
+  ): void {
+    try {
+      this.sdk?.game?.addSettingsChangeListener?.(cb);
     } catch {
       // Ignore SDK runtime errors
     }

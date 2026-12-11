@@ -57,6 +57,12 @@ export class GameManager {
     this.audio.applySettings(this.save.getData().settings);
     void this.sdk.init().then(async (ok) => {
       if (!ok || this.destroyed) return;
+      this.mp.voice.setDisabledByPlatform(this.sdk.isChatDisabled());
+      this.sdk.addSettingsChangeListener((settings) => {
+        if (typeof settings.disableChat === 'boolean') {
+          this.mp.voice.setDisabledByPlatform(settings.disableChat);
+        }
+      });
       const save = this.save.getData();
       const name = (await this.sdk.getUsername()) || 'Player';
       this.sdk.addJoinRoomListener((params) => {

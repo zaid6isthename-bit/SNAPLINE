@@ -161,6 +161,25 @@ export class PhysicsRoom extends Room {
       if (this.state.status !== "playing") return;
       this.broadcast("fx:event", { from: client.sessionId, ...data }, { except: client });
     });
+
+    this.onMessage("voice:signal", (client, data) => {
+      if (!data || typeof data.to !== "string") return;
+      const target = this.clients.find((c) => c.sessionId === data.to);
+      if (!target) return;
+      target.send("voice:signal", {
+        from: client.sessionId,
+        type: data.type,
+        sdp: data.sdp,
+        candidate: data.candidate,
+      });
+    });
+
+    this.onMessage("voice:state", (client, data) => {
+      const p = this.state.players[client.sessionId];
+      if (!p) return;
+      p.micEnabled = Boolean(data?.micEnabled);
+      this.broadcastState();
+    });
   }
 
   broadcastState() {
@@ -204,6 +223,7 @@ export class PhysicsRoom extends Room {
       slot,
       ready: false,
       isHost: client.sessionId === this.state.hostId,
+      micEnabled: false,
       x: sp.x,
       y: 1.5,
       z: sp.z,

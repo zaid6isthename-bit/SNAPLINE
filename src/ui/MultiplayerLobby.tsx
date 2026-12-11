@@ -1,10 +1,11 @@
-import { useState } from 'react';
-import { Check, Copy, Crown, Flame, Play, Swords, Users, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Check, Copy, Crown, Flame, Mic, MicOff, Play, Swords, Users, Volume2, VolumeX, X } from 'lucide-react';
 import { ARENA_ORDER, ARENAS } from '@/config/arenas';
 import { PLAYER_SKINS } from '@/config/constants';
 import type { GameManager } from '@/core/GameManager';
 import type { ArenaId, SaveData } from '@/core/types';
 import type { MultiplayerMode, RoomSnapshot } from '@/multiplayer/MultiplayerClient';
+import type { VoiceSnapshot } from '@/multiplayer/VoiceChatManager';
 
 interface MultiplayerLobbyProps {
   manager: GameManager;
@@ -21,6 +22,11 @@ export function MultiplayerLobby({ manager, save, lobby, onClose }: MultiplayerL
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [voice, setVoice] = useState<VoiceSnapshot>(() => manager.mp.voice.getSnapshot());
+
+  useEffect(() => {
+    return manager.mp.voice.subscribe(setVoice);
+  }, [manager]);
 
   const myId = manager.mp.getSessionId();
   const isHost = !!lobby && lobby.hostId === myId;
@@ -233,15 +239,52 @@ export function MultiplayerLobby({ manager, save, lobby, onClose }: MultiplayerL
                     SNAP-{lobby.roomCode}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleCopyCode}
-                  className="btn-arcade btn-cyan flex items-center gap-1.5 px-3 py-1.5 text-sm font-black uppercase"
-                >
-                  {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-                  <span>{copied ? 'Copied!' : 'Copy Code'}</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={voice.busy || voice.disabledByPlatform || !voice.supported}
+                    onClick={() => void manager.mp.voice.toggleMic()}
+                    className={`btn-arcade flex items-center gap-1.5 px-3 py-1.5 text-sm font-black uppercase ${
+                      voice.micEnabled ? 'btn-emerald' : 'btn-steel'
+                    }`}
+                    title={
+                      voice.disabledByPlatform
+                        ? 'Voice chat disabled by platform settings'
+                        : voice.micEnabled
+                          ? 'Mute Microphone'
+                          : 'Enable Live Voice Chat'
+                    }
+                  >
+                    {voice.micEnabled ? (
+                      <Mic className="h-4 w-4 text-[#090D16]" />
+                    ) : (
+                      <MicOff className="h-4 w-4 text-[#F23E5C]" />
+                    )}
+                    <span>
+                      {voice.disabledByPlatform
+                        ? 'Voice Off'
+                        : voice.busy
+                          ? 'Starting...'
+                          : voice.micEnabled
+                            ? 'Mic On'
+                            : 'Mic Off'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopyCode}
+                    className="btn-arcade btn-cyan flex items-center gap-1.5 px-3 py-1.5 text-sm font-black uppercase"
+                  >
+                    {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                    <span>{copied ? 'Copied!' : 'Copy Code'}</span>
+                  </button>
+                </div>
               </div>
+              {voice.error && (
+                <div className="rounded-[4px] border-2 border-[#090D16] bg-[#3B1722] px-3 py-1.5 text-xs font-semibold text-[#FF7A90]">
+                  {voice.error}
+                </div>
+              )}
 
               {/* 4 Player Slots */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -260,13 +303,18 @@ export function MultiplayerLobby({ manager, save, lobby, onClose }: MultiplayerL
                   }
                   const skin = PLAYER_SKINS.find((s) => s.id === p.skinId) ?? PLAYER_SKINS[0];
                   const isMe = p.sessionId === myId;
+                  const isSpeaking = voice.speakingIds.includes(p.sessionId);
+                  const isMutedPeer = voice.mutedPeerIds.includes(p.sessionId);
+                  const micLive = isMe ? voice.micEnabled : !!p.micEnabled;
                   return (
                     <div
                       key={p.sessionId}
-                      className={`flex items-center justify-between rounded-[4px] border-2 px-3 py-2.5 ${
-                        isMe
-                          ? 'border-[#18E6FF] bg-[#1A2638]'
-                          : 'border-[#090D16] bg-[#121926]'
+                      className={`flex items-center justify-between rounded-[4px] border-2 px-3 py-2.5 transition ${
+                        isSpeaking
+                          ? 'border-[#2ED573] bg-[#162C25]'
+                          : isMe
+                            ? 'border-[#18E6FF] bg-[#1A2638]'
+                            : 'border-[#090D16] bg-[#121926]'
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
@@ -285,21 +333,44 @@ export function MultiplayerLobby({ manager, save, lobby, onClose }: MultiplayerL
                                 YOU
                               </span>
                             )}
+                            {micLive && (
+                              <Mic
+                                className={`h-3.5 w-3.5 shrink-0 ${
+                                  isSpeaking ? 'text-[#2ED573] animate-pulse' : 'text-[#18E6FF]'
+                                }`}
+                              />
+                            )}
                           </div>
                           <div className="font-mono-num text-[10px] text-[#9AA6BA]">
                             SLOT 0{slotIdx + 1}
                           </div>
                         </div>
                       </div>
-                      <span
-                        className={`rounded-[2px] border border-[#090D16] px-2 py-0.5 font-mono-num text-[10px] font-extrabold uppercase ${
-                          p.ready
-                            ? 'bg-[#2ED573] text-[#090D16]'
-                            : 'bg-[#1D2534] text-[#9AA6BA]'
-                        }`}
-                      >
-                        {p.ready ? 'Ready' : 'Waiting'}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {!isMe && (
+                          <button
+                            type="button"
+                            onClick={() => manager.mp.voice.togglePeerMute(p.sessionId)}
+                            className="flex h-6 w-6 items-center justify-center rounded-[3px] border border-[#090D16] bg-[#1D2534] hover:bg-[#273247] cursor-pointer"
+                            title={isMutedPeer ? `Unmute ${p.name}` : `Mute ${p.name}`}
+                          >
+                            {isMutedPeer ? (
+                              <VolumeX className="h-3.5 w-3.5 text-[#F23E5C]" />
+                            ) : (
+                              <Volume2 className="h-3.5 w-3.5 text-[#C4CCD9]" />
+                            )}
+                          </button>
+                        )}
+                        <span
+                          className={`rounded-[2px] border border-[#090D16] px-2 py-0.5 font-mono-num text-[10px] font-extrabold uppercase ${
+                            p.ready
+                              ? 'bg-[#2ED573] text-[#090D16]'
+                              : 'bg-[#1D2534] text-[#9AA6BA]'
+                          }`}
+                        >
+                          {p.ready ? 'Ready' : 'Waiting'}
+                        </span>
+                      </div>
                     </div>
                   );
                 })}
